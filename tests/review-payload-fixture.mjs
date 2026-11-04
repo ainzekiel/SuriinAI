@@ -1,0 +1,12 @@
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const verdict=process.argv[2];
+const source=readFileSync('web-application/static/js/expert-dashboard.js','utf8');
+const values={'modal-status':verdict,'modal-expert-notes':'PRIVATE STAFF NOTE','modal-remediation-plan':'Block the sender and secure your account.','modal-safety-justification':'The request matches the independently verified official order.','modal-verdict-reason':'The sender requests a private verification code through an unrelated website.','expert-category':'Phishing'};
+const nodes=Object.fromEntries(Object.entries(values).map(([id,value])=>[id,{value,style:{},focus(){}}]));
+let patch;
+const ctx=vm.createContext({console:{log(){},warn(){},error(){}},document:{getElementById:id=>nodes[id]},window:{__suriinAuth:{user:{id:'e1',email:'e1@example.test'}},__suriinRecords:{table:()=>({record:()=>({get:async()=>({exists:true,data:()=>({assigned_to:'e1',status:'Under Investigation'})}),update:async p=>{patch=p;}})})}},selectedReportId:'case',selectedReport:{id:'case'},showModalToast:m=>{throw Error(m);},loadTriageReports:async()=>{},showDashboardToast(){},closeReviewModalUI(){},loadResolvedTodayCount(){},setTimeout(){},renderStats(){}});
+vm.runInContext(source.slice(source.indexOf('async function submitReview()'),source.indexOf('function buildRiskBadge(')),ctx);
+await vm.runInContext('submitReview()',ctx);
+if(!patch)throw Error('No review saved');
+process.stdout.write(JSON.stringify(patch));

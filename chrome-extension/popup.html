@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script src="theme.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Suriin AI Scanner</title>
   <!-- All styling is in a separate CSS file to comply with Manifest V3 CSP -->
   <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="theme.css" />
 </head>
 <body>
 
@@ -24,17 +26,7 @@
     <!-- ── Hero: shield + lock badge ── -->
     <div class="auth-hero">
       <div class="auth-shield-wrap">
-        <div class="shield-icon">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M32 4L8 14V32C8 46.4 18.4 59.6 32 62C45.6 59.6 56 46.4 56 32V14L32 4Z" fill="url(#shieldGrad)"/>
-            <path d="M22 32L29 39L42 26" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <defs>
-              <linearGradient id="shieldGrad" x1="8" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#6C63FF"/>
-                <stop offset="1" stop-color="#3ECFCF"/>
-              </linearGradient>
-            </defs>
-          </svg>
+        <div class="shield-icon"><img src="icons/suriin-ai-128.png" width="64" height="64" alt="Suriin AI">
         </div>
         <!-- Lock badge overlay -->
         <div class="auth-lock-badge">
@@ -82,7 +74,7 @@
 
         <div class="auth-privacy-section">
           <h3>4. Data Security &amp; Storage</h3>
-          <p>All data is transmitted securely and stored using Google Firebase. Only authorized Experts can view flagged reports — they cannot see your passwords.</p>
+          <p>All data is transmitted securely and stored using Supabase. Only authorized Experts can view flagged reports — they cannot see your passwords.</p>
         </div>
 
         <div class="auth-privacy-section">
@@ -122,16 +114,7 @@
     <header class="header">
       <div class="header-brand">
         <!-- Inline mini shield SVG -->
-        <svg class="header-shield" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M32 4L8 14V32C8 46.4 18.4 59.6 32 62C45.6 59.6 56 46.4 56 32V14L32 4Z" fill="url(#shieldGradHdr)"/>
-          <path d="M22 32L29 39L42 26" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-          <defs>
-            <linearGradient id="shieldGradHdr" x1="8" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#6C63FF"/>
-              <stop offset="1" stop-color="#3ECFCF"/>
-            </linearGradient>
-          </defs>
-        </svg>
+        <img class="header-shield" src="icons/suriin-ai-128.png" width="32" height="32" alt="">
         <span class="header-title">Suriin AI</span>
       </div>
       <div class="header-actions">
@@ -210,55 +193,47 @@
 
     <header class="header">
       <div class="header-brand">
-        <svg class="header-shield" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M32 4L8 14V32C8 46.4 18.4 59.6 32 62C45.6 59.6 56 46.4 56 32V14L32 4Z" fill="url(#shieldGradAdmin)"/>
-          <path d="M22 32L29 39L42 26" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-          <defs>
-            <linearGradient id="shieldGradAdmin" x1="8" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#6C63FF"/>
-              <stop offset="1" stop-color="#3ECFCF"/>
-            </linearGradient>
-          </defs>
-        </svg>
-        <span class="header-title">System Diagnostics</span>
+        <img class="header-shield" src="icons/suriin-ai-128.png" width="32" height="32" alt="">
+        <span class="header-title">Admin Overview</span>
       </div>
     </header>
 
     <div class="admin-diag-body">
 
-      <div class="admin-diagnostics-card">
-        <div class="admin-diag-status-row">
-          <span class="admin-diag-dot" id="admin-system-dot"></span>
-          <span id="admin-system-status" class="admin-diagnostics-line">System Status: Checking...</span>
-        </div>
-        <div class="admin-diag-status-row">
-          <span class="admin-diag-dot" id="admin-ext-api-dot"></span>
-          <span id="admin-extension-api-status" class="admin-diagnostics-line">Extension API: Checking...</span>
-        </div>
-        <div class="admin-diag-status-row">
-          <span class="admin-diag-dot" id="admin-scan-api-dot"></span>
-          <span id="admin-scan-engine-api-status" class="admin-diagnostics-line">Scan Engine API: Checking...</span>
-        </div>
-        <div id="admin-last-checked" class="admin-diagnostics-meta">Last checked: —</div>
-      </div>
-
-      <div id="admin-scrape-test-card" class="admin-diagnostics-card hidden" style="margin-top: var(--space-md);">
-        <div id="admin-scrape-test-summary" class="admin-diagnostics-line">Last scraping test: —</div>
-      </div>
-
+      <!-- Signed in as - moved to top -->
       <div class="admin-diag-logged-in" id="admin-diag-user-info">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
         <span id="admin-diag-email">Signed in as Admin</span>
       </div>
 
+      <!-- Operational Metrics Grid -->
+      <div class="admin-metrics-grid">
+        <div class="admin-metric-card" id="metric-unassigned" role="link" tabindex="0" data-admin-filter="unassigned">
+          <div class="admin-metric-value" id="metric-unassigned-value">—</div>
+          <div class="admin-metric-label">Unassigned reports · Current</div>
+          <div class="admin-metric-dot loading" id="metric-unassigned-dot"></div>
+        </div>
+        <div class="admin-metric-card" id="metric-investigation" role="link" tabindex="0" data-admin-filter="investigating">
+          <div class="admin-metric-value" id="metric-investigation-value">—</div>
+          <div class="admin-metric-label">Reports under investigation · Current</div>
+          <div class="admin-metric-dot loading" id="metric-investigation-dot"></div>
+        </div>
+        <div class="admin-metric-card critical" id="metric-critical" role="link" tabindex="0" data-admin-filter="high-today">
+          <div class="admin-metric-value" id="metric-critical-value">—</div>
+          <div class="admin-metric-label">High-risk reports · Today (UTC)</div>
+          <div class="admin-metric-dot loading" id="metric-critical-dot"></div>
+        </div>
+      </div>
+
     </div>
 
+    <p id="admin-last-updated" aria-live="polite">Not updated yet</p><button id="btn-admin-refresh" class="btn btn-ghost">Refresh</button>
     <div class="admin-diag-actions">
-      <button id="btn-admin-run-scraping-test" class="btn btn-primary btn-full">
-        <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        Run Scraping Test
+      <button id="btn-admin-open-analytics" class="btn btn-ghost">
+        <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        View analytics
       </button>
-      <button id="btn-admin-open-dashboard" class="btn btn-secondary btn-full" style="margin-top: var(--space-xs);">
+      <button id="btn-admin-open-dashboard" class="btn btn-primary btn-full" style="margin-top: var(--space-xs);">
         <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
         Open Admin Dashboard
       </button>
@@ -327,7 +302,7 @@
           </div>
           <div>
             <div class="radio-card-title">Automatic Monitoring <span class="badge badge-warning">Opt-in</span></div>
-            <div class="radio-card-desc">Background service watches for suspicious content.</div>
+            <div class="radio-card-desc">Incoming sent messages are scan targets. Recent messages from both sides may supply context when context analysis is enabled.</div>
           </div>
         </div>
         <div class="radio-custom"></div>
@@ -368,53 +343,49 @@
       <span style="width: 36px;"></span>
     </header>
 
-    <!-- The result icon changes dynamically via JS -->
-    <div class="result-hero">
-      <div class="result-ring">
-        <div id="result-icon" class="result-icon">
-          <!-- Icon injected by JS -->
+    <section class="result-summary" aria-label="Scan summary" aria-live="polite">
+      <div class="result-heading">
+        <div id="result-icon" class="result-icon" aria-hidden="true"></div>
+        <div class="result-heading-copy">
+          <h2 id="result-title">Checking this message…</h2>
+          <div class="result-risk-line">
+            <span id="result-label" class="result-label">Analyzing…</span>
+            <span aria-hidden="true">·</span>
+            <span id="confidence-value" class="confidence-value" aria-label="Risk score">—</span>
+          </div>
         </div>
       </div>
-      <h2 id="result-label" class="result-label">Analyzing...</h2>
-    </div>
-
-    <!-- Confidence meter bar -->
-    <div class="confidence-section">
-      <div class="confidence-header">
-        <span>Risk Score</span>
-        <span id="confidence-value" class="confidence-value">—</span>
+      <div class="confidence-bar-track" aria-hidden="true"><div id="confidence-bar" class="confidence-bar"></div></div>
+      <p id="result-message" class="result-explanation"></p>
+      <section id="warning-signs" class="warning-signs" hidden aria-labelledby="warning-signs-title">
+        <h3 id="warning-signs-title">Warning signs</h3>
+        <ul id="warning-signs-list"></ul>
+      </section>
+      <div class="result-guidance">
+        <h3>What to do</h3>
+        <p id="result-advice"></p>
       </div>
-      <div class="confidence-bar-track">
-        <div id="confidence-bar" class="confidence-bar"></div>
-      </div>
-    </div>
+    </section>
 
-    <!-- Security Scan Results Checklist (Explainable AI) -->
-    <div class="security-scan-results" id="security-scan-results">
-      <div class="scan-result-item" data-layer="message-tone">
-        <div class="scan-result-badge" data-emoji="🟢">🟢</div>
-        <div class="scan-result-content">
-          <div class="scan-result-label">AI Scam Result</div>
-          <div class="scan-result-text">Looks safe</div>
-        </div>
-      </div>
-      <div class="scan-result-item" data-layer="gov-records">
-        <div class="scan-result-badge" data-emoji="🟢">🟢</div>
-        <div class="scan-result-content">
-          <div class="scan-result-label">Official SEC / DTI Watchlist</div>
-          <div class="scan-result-text">Clear</div>
-        </div>
-      </div>
+    <div class="security-scan-results compact-checks" id="security-scan-results" aria-label="Scan checks">
+      <details class="layer-card" id="layer1-card" data-state="neutral">
+        <summary><span>Business checks</span><span class="layer-badge">Check unavailable</span></summary>
+        <div class="layer-detail"></div>
+      </details>
+      <details class="layer-card" id="layer2-card" data-state="neutral">
+        <summary><span>Link checks</span><span class="layer-badge">Check unavailable</span></summary>
+        <div class="layer-detail"></div>
+      </details>
+      <details class="layer-card" id="layer3-card" data-state="neutral">
+        <summary><span>Message checks</span><span class="layer-badge">Check unavailable</span></summary>
+        <div class="layer-detail"></div>
+      </details>
     </div>
-
-    <!-- Scanned text preview (truncated) -->
-    <div class="scanned-text-box">
-      <p class="scanned-text-label">Analyzed text excerpt:</p>
-      <p id="scanned-text-preview" class="scanned-text-preview" style="white-space: pre-line;">—</p>
-    </div>
-
+    <div id="conversation-evidence-slot"></div>
+    <div class="result-actions">
     <!-- Conditional action buttons — shown/hidden by JS based on risk level and role -->
     <!-- User role buttons -->
+    <span id="chat-reported-badge" style="color:#86efac;background:#143322;border-radius:8px;padding:3px 8px" hidden>✓ Reported</span>
     <button id="btn-expert-review" class="btn btn-warning btn-full hidden user-only">
       <svg class="btn-lock-icon btn-svg-icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
       <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -442,6 +413,7 @@
       </button>
     </div>
 
+    </div>
     <!-- Guest login prompt — shown when guest clicks a locked button -->
     <div id="guest-login-prompt" class="guest-login-prompt hidden">
       <div class="guest-prompt-icon">
@@ -458,11 +430,13 @@
       </button>
     </div>
 
-    <!-- Always-visible back / rescan button -->
-    <button id="btn-scan-new" class="btn btn-ghost btn-full">
+
+    <div class="result-secondary-actions">
+    <button id="btn-scan-new" class="btn btn-ghost">
       <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-      Scan New Message
+      Scan another message
     </button>
+    </div>
 
   </div>
 
@@ -497,11 +471,11 @@
 
     <div class="form-prefill">
       <span class="form-prefill-label">Scanned Text</span>
-      <p class="form-prefill-text" id="report-prefill-text">—</p>
+      <div class="form-prefill-text" id="report-prefill-text">—</div>
     </div>
 
     <!-- Suspect Handle / Name -->
-    <div class="form-group">
+    <div class="form-group" style="display: none !important;">
       <label class="form-label" for="report-suspect-handle">Suspect Handle / Name <span class="form-optional">(optional)</span></label>
       <input type="text" id="report-suspect-handle" class="form-input" placeholder="e.g., @scammer_name or Phone Number" />
     </div>
@@ -570,11 +544,11 @@
 
     <div class="form-prefill">
       <span class="form-prefill-label">Scanned Text</span>
-      <p class="form-prefill-text" id="review-prefill-text">—</p>
+      <div class="form-prefill-text" id="review-prefill-text">—</div>
     </div>
 
     <!-- Suspect Handle / Name -->
-    <div class="form-group">
+    <div class="form-group" style="display: none !important;">
       <label class="form-label" for="review-suspect-handle">Suspect Handle / Name <span class="form-optional">(optional)</span></label>
       <input type="text" id="review-suspect-handle" class="form-input" placeholder="e.g., @scammer_name or Phone Number" />
     </div>
@@ -643,11 +617,11 @@
 
     <div class="form-prefill">
       <span class="form-prefill-label">Scanned Text</span>
-      <p class="form-prefill-text" id="expert-confirm-prefill-text">—</p>
+      <div class="form-prefill-text" id="expert-confirm-prefill-text">—</div>
     </div>
 
     <!-- Suspect Handle / Name (maps to source_identifier) -->
-    <div class="form-group">
+    <div class="form-group" style="display: none !important;">
       <label class="form-label" for="expert-confirm-suspect-handle">Suspect Handle / Name <span class="form-optional">(optional)</span></label>
       <input type="text" id="expert-confirm-suspect-handle" class="form-input" placeholder="e.g., @scammer_name or Phone Number" />
     </div>
@@ -668,6 +642,8 @@
 
     <!-- Editable Remediation Plan -->
     <div class="form-group">
+      <label class="form-label" for="expert-threat-reason">Expert explanation</label>
+      <textarea class="form-textarea" id="expert-threat-reason" rows="3" placeholder="What evidence supports this verdict?"></textarea>
       <label class="form-label" for="expert-remediation-plan">Remediation Plan</label>
       <textarea id="expert-remediation-plan" class="form-textarea" rows="4" placeholder="Recommended actions to address this threat..."></textarea>
     </div>
@@ -725,7 +701,7 @@
       <p class="form-prefill-text" id="expert-safe-prefill-text">—</p>
     </div>
 
-    <div class="form-group">
+    <div class="form-group" style="display: none !important;">
       <label class="form-label" for="expert-safe-suspect-handle">Suspect Handle / Name <span class="form-optional">(optional)</span></label>
       <input type="text" id="expert-safe-suspect-handle" class="form-input" placeholder="e.g., @username or Phone Number" />
     </div>
@@ -794,11 +770,11 @@
 
     <div class="form-prefill">
       <span class="form-prefill-label">Scanned Text</span>
-      <p class="form-prefill-text" id="investigate-prefill-text">—</p>
+      <div class="form-prefill-text" id="investigate-prefill-text">—</div>
     </div>
 
     <!-- Suspect Handle / Name -->
-    <div class="form-group">
+    <div class="form-group" style="display: none !important;">
       <label class="form-label" for="investigate-suspect-handle">Suspect Handle / Name <span class="form-optional">(optional)</span></label>
       <input type="text" id="investigate-suspect-handle" class="form-input" placeholder="e.g., @scammer_name or Phone Number" />
     </div>
@@ -908,7 +884,9 @@
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label" for="mv-remediation-plan">Remediation Plan</label>
+            <label class="form-label" for="mv-threat-reason">Expert explanation</label>
+      <textarea class="form-textarea" id="mv-threat-reason" rows="3" placeholder="What evidence supports this verdict?"></textarea>
+      <label class="form-label" for="mv-remediation-plan">Remediation Plan</label>
             <textarea id="mv-remediation-plan" class="form-textarea" rows="3" placeholder="Recommended actions..."></textarea>
           </div>
         </div>
@@ -936,7 +914,7 @@
       </div>
 
       <!-- Suspect handle (global for individual mode) -->
-      <div class="form-group" id="mv-suspect-row" style="margin-top:8px;">
+      <div class="form-group" id="mv-suspect-row" style="margin-top:8px; display: none !important;">
         <label class="form-label" for="mv-suspect-handle">Suspect Handle <span class="form-optional">(optional)</span></label>
         <input type="text" id="mv-suspect-handle" class="form-input" placeholder="@username or Phone" />
       </div>
@@ -1049,6 +1027,9 @@
 
 
   <!-- popup.js: handles all view switching, settings persistence, and API calls -->
+  <script src="risk-contract.js"></script>
+  <script src="conversation-privacy.js"></script>
+  <script src="web-origins.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

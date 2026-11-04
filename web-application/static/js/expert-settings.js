@@ -2,7 +2,7 @@
  * expert-settings.js — Suriin AI Expert Account Settings
  * ════════════════════════════════════════════════════════════
  * Handles:
- *   1. Populating account info from Firebase Auth + Firestore
+ *   1. Populating account info from Supabase Auth + PostgreSQL
  *   2. Change-password form (re-auth + update)
  *   3. Notification Preferences toggle — preferences.email_new_assignments
  * ════════════════════════════════════════════════════════════
@@ -27,7 +27,11 @@ window.addEventListener('suriin:auth-ready', (e) => {
 // ════════════════════════════════════════════════════════════
 
 async function initExpertSettings(user) {
-  const db = window.__suriinFirestore;
+  // Auth also fires after reauthentication and user metadata updates.
+  if (window.__settingsOwner === user.id) return;
+  if (window.__settingsOwner) { window.location.reload(); return; }
+  window.__settingsOwner = user.id;
+  const db = window.__suriinRecords;
 
   // Populate static fields
   const emailEl     = document.getElementById('settings-email');
@@ -39,7 +43,7 @@ async function initExpertSettings(user) {
   const displayNameInput = document.getElementById('settings-display-name');
   if (displayNameInput) displayNameInput.value = user.displayName || '';
 
-  // Wire up forms and toggles immediately — don't block on Firestore
+  // Wire up forms and toggles immediately — don't block on PostgreSQL
   setupProfilePicture(user);
   setupUpdateProfileForm(user, db);
   setupUpdateNameForm(user, db);
@@ -49,12 +53,13 @@ async function initExpertSettings(user) {
 
   // Fetch timestamps + personal info asynchronously
   if (db) {
-    db.collection('Users').doc(user.uid).get()
+    db.table('users').record(user.id).get()
       .then((doc) => {
         if (doc.exists) {
           const data = doc.data();
           if (createdEl   && data.createdAt)  createdEl.textContent  = formatDate(data.createdAt);
           if (lastLoginEl && data.lastLogin)  lastLoginEl.textContent = formatDate(data.lastLogin);
+          if (displayNameInput && data.displayName) displayNameInput.value = data.displayName;
           const fnEl = document.getElementById('settings-first-name');
           const lnEl = document.getElementById('settings-last-name');
           const phEl = document.getElementById('settings-phone');
@@ -93,14 +98,13 @@ function setupUpdateProfileForm(user, db) {
     btn.classList.add('loading');
     btn.disabled = true;
     try {
-      if (db) {
-        const update = { firstName, lastName, phone };
-        if (displayName) update.displayName = displayName;
-        await db.collection('Users').doc(user.uid).update(update);
-      }
-      if (displayName) await user.updateProfile({ displayName });
+      if (!db) throw new Error('Account service unavailable. Please refresh and retry.');
+      const update = { firstName, lastName, phone };
+      if (displayName) update.displayName = displayName;
+      await db.table('users').record(user.id).update(update);
+      if (displayName) await window.suriinSession.updateProfile({ displayName });
       const avatarEl = document.getElementById('user-avatar');
-      if (avatarEl && displayName) avatarEl.textContent = displayName.substring(0, 2).toUpperCase();
+      if (avatarEl && displayName && !avatarEl.querySelector('img')) avatarEl.textContent = displayName.substring(0, 2).toUpperCase();
       showToast('Personal information updated!', 'success');
     } catch (err) {
       console.error('[ExpertSettings] Profile update error:', err);
@@ -125,7 +129,7 @@ function setupProfilePicture(user) {
 
   if (!picAvatar || !picInput) return;
 
-  const db = window.__suriinFirestore;
+  const db = window.__suriinRecords;
 
   function getInitials() {
     return (user.displayName || user.email || 'U')
@@ -133,9 +137,11 @@ function setupProfilePicture(user) {
   }
 
   function applyPhoto(dataUrl) {
-    const imgTag = `<img src="${dataUrl}" alt="Profile photo">`;
-    picAvatar.innerHTML = imgTag;
-    if (navAvatar) navAvatar.innerHTML = imgTag;
+    const image = document.createElement('img');
+    image.src = dataUrl;
+    image.alt = 'Profile photo';
+    picAvatar.replaceChildren(image);
+    if (navAvatar) navAvatar.replaceChildren(image.cloneNode());
     if (removeBtn) removeBtn.style.display = '';
   }
 
@@ -171,7 +177,7 @@ function setupProfilePicture(user) {
   }
 
   picAvatar.textContent = getInitials();
-  const avatarCacheKey = `suriin_avatar_${user.uid}`;
+  const avatarCacheKey = `suriin_avatar_${user.id}`;
   let resolved = false;
 
   try {
@@ -191,15 +197,15 @@ function setupProfilePicture(user) {
   }
 
   if (db) {
-    db.collection('Users').doc(user.uid).get()
+    db.table('users').record(user.id).get()
       .then((doc) => {
         const savedPhoto = doc.exists ? doc.data().photoURL : null;
         if (savedPhoto) {
           try { sessionStorage.setItem(avatarCacheKey, savedPhoto); } catch (e) {}
           applyPhoto(savedPhoto);
-        } else if (!resolved) {
-          picAvatar.textContent = getInitials();
-          if (removeBtn) removeBtn.style.display = 'none';
+        } else {
+          try { sessionStorage.removeItem(avatarCacheKey); } catch (_) {}
+          clearPhoto();
         }
       })
       .catch(() => {});
@@ -212,12 +218,12 @@ function setupProfilePicture(user) {
     picInput.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) { showToast('Please select an image file (JPG, PNG, GIF).', 'error'); return; }
-    if (file.size > 5 * 1024 * 1024) { showToast('Image must be smaller than 5 MB.', 'error'); return; }
+    if (file.size > 2 * 1024 * 1024) { showToast('Image must be 2 MB or smaller.', 'error'); return; }
     if (!db) { showToast('Database not available. Please refresh and try again.', 'error'); return; }
     showToast('Processing photo...', 'info');
     try {
       const compressed = await compressImage(file);
-      await db.collection('Users').doc(user.uid).update({ photoURL: compressed });
+      await db.table('users').record(user.id).update({ photoURL: compressed });
       try { sessionStorage.setItem(avatarCacheKey, compressed); } catch (e) {}
       applyPhoto(compressed);
       showToast('Profile picture updated!', 'success');
@@ -231,7 +237,7 @@ function setupProfilePicture(user) {
       if (!db) return;
       removeBtn.disabled = true;
       try {
-        await db.collection('Users').doc(user.uid).update({ photoURL: null });
+        await db.table('users').record(user.id).update({ photoURL: null });
         try { sessionStorage.removeItem(avatarCacheKey); } catch (e) {}
         clearPhoto();
         showToast('Profile picture removed.', 'info');
@@ -261,10 +267,10 @@ function setupUpdateNameForm(user, db) {
     btn.classList.add('loading');
     btn.disabled = true;
     try {
-      await user.updateProfile({ displayName: newName });
-      if (db) await db.collection('Users').doc(user.uid).update({ displayName: newName });
+      await window.suriinSession.updateProfile({ displayName: newName });
+      if (db) await db.table('users').record(user.id).update({ displayName: newName });
       const avatarEl = document.getElementById('user-avatar');
-      if (avatarEl) avatarEl.textContent = newName.substring(0, 2).toUpperCase();
+      if (avatarEl && !avatarEl.querySelector('img')) avatarEl.textContent = newName.substring(0, 2).toUpperCase();
       showToast('Display name updated successfully!', 'success');
     } catch (err) {
       showToast(`Failed to update name: ${err.message}`, 'error');
@@ -279,35 +285,10 @@ function setupUpdateNameForm(user, db) {
 //  THEME TOGGLE
 // ════════════════════════════════════════════════════════════
 
-function setupThemeToggle(user, db) {
-  const themeToggle  = document.getElementById('theme-toggle');
-  const themeWrapper = document.getElementById('theme-toggle-wrapper');
-  if (!themeToggle) return;
-  const savedTheme = localStorage.getItem('suriin_theme') || 'light';
-  themeToggle.checked = savedTheme === 'dark';
-  applyTheme(savedTheme);
-  if (themeWrapper) {
-    themeWrapper.addEventListener('click', (e) => {
-      e.preventDefault();
-      themeToggle.checked = !themeToggle.checked;
-      themeToggle.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-  }
-  themeToggle.addEventListener('change', (e) => {
-    const isDark = e.target.checked;
-    const theme = isDark ? 'dark' : 'light';
-    applyTheme(theme);
-    localStorage.setItem('suriin_theme', theme);
-    showToast(`${isDark ? 'Dark' : 'Light'} mode enabled`, 'success');
-  });
-}
-
-function applyTheme(theme) {
-  if (theme === 'dark') {
-    document.documentElement.classList.add('dark-theme');
-  } else {
-    document.documentElement.classList.remove('dark-theme');
-  }
+function setupThemeToggle() {
+  // The shared controller binds this control before authentication completes.
+  const input = document.getElementById('theme-toggle');
+  if (input && window.SuriinTheme) input.checked = window.SuriinTheme.get() === 'dark';
 }
 
 // ════════════════════════════════════════════════════════════
@@ -351,9 +332,8 @@ function setupChangePasswordForm(user) {
     btn.disabled = true;
 
     try {
-      const credential = firebase.auth.EmailAuthProvider.credential(user.email, currentPassword);
-      await user.reauthenticateWithCredential(credential);
-      await user.updatePassword(newPassword);
+      await window.suriinSession.signIn(user.email, currentPassword);
+      await window.suriinSession.updatePassword(newPassword);
 
       currentPwInput.value = '';
       newPwInput.value = '';
@@ -378,59 +358,13 @@ function setupChangePasswordForm(user) {
 
 // ════════════════════════════════════════════════════════════
 //  NOTIFICATION PREFERENCES
-//  Firestore path: Users/{uid}.preferences.email_new_assignments
+//  PostgreSQL path: Users/{uid}.preferences.email_new_assignments
 // ════════════════════════════════════════════════════════════
 
 function setupNotificationPreferences(user, db) {
-  const toggle  = document.getElementById('notif-new-assignments-toggle');
-  const wrapper = document.getElementById('notif-new-assignments-toggle-wrapper');
-
-  if (!toggle || !wrapper) return;
-
-  // ── Load current value from Firestore ────────────────────────────────────
-  if (db) {
-    db.collection('Users').doc(user.uid).get()
-      .then((doc) => {
-        if (doc.exists) {
-          const prefs = doc.data().preferences || {};
-          toggle.checked = Boolean(prefs.email_new_assignments);
-          wrapper.setAttribute('aria-pressed', toggle.checked ? 'true' : 'false');
-        }
-      })
-      .catch((err) => console.error('[ExpertSettings] Failed to load notification prefs:', err));
-  }
-
-  // ── Toggle button click → flip the hidden checkbox ───────────────────────
-  wrapper.addEventListener('click', (e) => {
-    e.preventDefault();
-    toggle.checked = !toggle.checked;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-
-  // ── Persist on change ─────────────────────────────────────────────────────
-  toggle.addEventListener('change', async (e) => {
-    const newValue = e.target.checked;
-    wrapper.setAttribute('aria-pressed', newValue ? 'true' : 'false');
-
-    if (!db) {
-      showToast('Database unavailable. Please refresh.', 'error');
-      e.target.checked = !newValue;
-      return;
-    }
-
-    try {
-      await db.collection('Users').doc(user.uid).update({
-        'preferences.email_new_assignments': newValue
-      });
-      showToast('Notification preference saved!', 'success');
-      console.log('[ExpertSettings] preferences.email_new_assignments →', newValue);
-    } catch (err) {
-      console.error('[ExpertSettings] Failed to save notification pref:', err);
-      showToast('Failed to save preference. Please try again.', 'error');
-      // Revert the toggle on failure
-      e.target.checked = !newValue;
-      wrapper.setAttribute('aria-pressed', (!newValue) ? 'true' : 'false');
-    }
+  return window.SuriinEmailPreferences.bind({
+    user, db, inputId: 'notif-new-assignments-toggle', wrapperId: 'notif-new-assignments-toggle-wrapper',
+    key: 'email_new_assignments', legacyKey: null, toast: showToast
   });
 }
 

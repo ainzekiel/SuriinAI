@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Suriin AI — Learn about common scam tactics and how to protect yourself online.">
@@ -11,6 +13,8 @@
       document.documentElement.classList.add('suriin-cached');
     }
   </script>
+  <link rel="stylesheet" href="/static/css/theme.css">
+  <link rel="stylesheet" href="/static/css/scam-awareness.css">
 </head>
 <body>
 
@@ -26,7 +30,7 @@
     <!-- ── Header ──────────────────────────────────────────────────────── -->
     <header class="dashboard-header">
       <div class="header-brand">
-        <div class="header-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <span class="header-brand__name">Suriin AI</span>
         <span class="header-brand__role" id="header-role-badge">User</span>
       </div>
@@ -136,203 +140,116 @@
       </aside>
 
       <!-- ── Main Content ────────────────────────────────────────────────── -->
-      <main class="page-content">
+      <main class="page-content awareness-page">
         <h1>Scam Awareness</h1>
-        <p class="page-subtitle">Learn about common online scam tactics targeting Filipinos and how to protect yourself.</p>
-
-        <!-- ── Common Scam Tactics ──────────────────────────────────────── -->
-
-        <!-- 1. Phishing -->
-        <div class="content-card">
-          <div class="content-card__header">
-            <div class="content-card__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            </div>
-            <h2 class="content-card__title">Phishing Scams</h2>
-          </div>
-          <div class="content-card__desc">
-            <p>
-              Phishing is the most common form of cyber fraud. Scammers send emails, text messages (smishing),
-              or social media messages impersonating legitimate organizations like banks, government agencies,
-              or popular services to trick you into revealing personal information.
-            </p>
-            <p>
-              They often create fake websites that look identical to real ones, urging you to "verify your account"
-              or "claim a prize." Once you enter your credentials, the scammer gains access to your accounts.
-            </p>
-            <div class="red-flags">
-              <span class="red-flag">🚩 Urgent "act now" language</span>
-              <span class="red-flag">🚩 Suspicious sender address</span>
-              <span class="red-flag">🚩 Misspelled URLs</span>
-              <span class="red-flag">🚩 Requests for passwords</span>
-              <span class="red-flag">🚩 Generic greetings</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. Investment Scams -->
-        <div class="content-card">
-          <div class="content-card__header">
-            <div class="content-card__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-            </div>
-            <h2 class="content-card__title">Investment & Ponzi Scams</h2>
-          </div>
-          <div class="content-card__desc">
-            <p>
-              These scams promise unusually high returns with little or no risk. They often use social media
-              testimonials, fake screenshots of earnings, and pressure tactics to recruit new investors.
-              Common types include cryptocurrency scams, forex trading schemes, and pyramid/Ponzi structures.
-            </p>
-            <p>
-              In the Philippines, these scams frequently operate through Facebook groups and messaging apps,
-              often disguised as "investment cooperatives" or "trading academies."
-            </p>
-            <div class="red-flags">
-              <span class="red-flag">🚩 "Guaranteed" high returns</span>
-              <span class="red-flag">🚩 Pressure to recruit others</span>
-              <span class="red-flag">🚩 Unregistered with SEC</span>
-              <span class="red-flag">🚩 Vague business model</span>
-              <span class="red-flag">🚩 Difficulty withdrawing funds</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. Romance Scams -->
-        <div class="content-card">
-          <div class="content-card__header">
-            <div class="content-card__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-            </div>
-            <h2 class="content-card__title">Romance Scams</h2>
-          </div>
-          <div class="content-card__desc">
-            <p>
-              Scammers create fake profiles on dating sites and social media platforms to build emotional
-              relationships with victims. Over weeks or months, they develop trust before fabricating
-              emergencies — medical bills, travel expenses, or business troubles — to request money.
-            </p>
-            <p>
-              These scams are particularly harmful because victims often feel ashamed and don't report them.
-              The emotional manipulation makes it difficult to recognize the scam even when warned.
-            </p>
-            <div class="red-flags">
-              <span class="red-flag">🚩 Refuses video calls</span>
-              <span class="red-flag">🚩 Claims to be overseas</span>
-              <span class="red-flag">🚩 Financial emergencies</span>
-              <span class="red-flag">🚩 Too-perfect profile</span>
-              <span class="red-flag">🚩 Asks for gift cards/crypto</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 4. Job Scams -->
-        <div class="content-card">
-          <div class="content-card__header">
-            <div class="content-card__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-            </div>
-            <h2 class="content-card__title">Job & Recruitment Scams</h2>
-          </div>
-          <div class="content-card__desc">
-            <p>
-              Fake job postings promise high-paying work-from-home positions with minimal qualifications.
-              Victims may be asked to pay "processing fees," purchase equipment, or provide sensitive
-              personal information like IDs and bank details during a fake onboarding process.
-            </p>
-            <p>
-              Some sophisticated variants involve fake "task-based" jobs where victims are asked to
-              complete simple online tasks for small payments, then pressured into depositing larger amounts
-              to "unlock higher-paying" tasks.
-            </p>
-            <div class="red-flags">
-              <span class="red-flag">🚩 Upfront payment required</span>
-              <span class="red-flag">🚩 Unrealistic salary offers</span>
-              <span class="red-flag">🚩 No real company website</span>
-              <span class="red-flag">🚩 Vague job descriptions</span>
-              <span class="red-flag">🚩 Contact via Telegram only</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 5. Tech Support Scams -->
-        <div class="content-card">
-          <div class="content-card__header">
-            <div class="content-card__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-            </div>
-            <h2 class="content-card__title">Tech Support Scams</h2>
-          </div>
-          <div class="content-card__desc">
-            <p>
-              Scammers pose as technical support from well-known companies (Microsoft, Apple, Google)
-              claiming your device is infected with a virus or has been compromised. They use pop-up
-              warnings, phone calls, or emails to create urgency.
-            </p>
-            <p>
-              Victims are tricked into granting remote access to their computers, where scammers install
-              malware, steal data, or charge for unnecessary "repair" services.
-            </p>
-            <div class="red-flags">
-              <span class="red-flag">🚩 Unsolicited calls</span>
-              <span class="red-flag">🚩 Pop-up virus warnings</span>
-              <span class="red-flag">🚩 Requests remote access</span>
-              <span class="red-flag">🚩 Payment via gift cards</span>
-              <span class="red-flag">🚩 Creates false urgency</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- ── Official Advisories & Resources ──────────────────────────── -->
-        <h2 style="margin-top: var(--space-2xl); margin-bottom: var(--space-lg); font-size: var(--font-lg);">
-          Official Advisory Resources
-        </h2>
-        <p style="color: var(--clr-text-secondary); font-size: var(--font-sm); margin-bottom: var(--space-xl);">
-          Stay informed. These are the official Philippine government agencies handling cybercrime and fraud.
-        </p>
-
-        <div class="ext-links">
-          <a href="https://www.sec.gov.ph/investor-alert/" target="_blank" rel="noopener noreferrer" class="ext-link">
-            <span class="ext-link__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-            </span>
-            <div class="ext-link__info">
-              <span class="ext-link__name">SEC Philippines — Investor Alerts</span>
-              <span class="ext-link__url">sec.gov.ph/investor-alert</span>
-            </div>
-          </a>
-
-          <a href="https://cicc.gov.ph/" target="_blank" rel="noopener noreferrer" class="ext-link">
-            <span class="ext-link__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            </span>
-            <div class="ext-link__info">
-              <span class="ext-link__name">CICC — Cybercrime Investigation Center</span>
-              <span class="ext-link__url">cicc.gov.ph</span>
-            </div>
-          </a>
-
-          <a href="https://nbi.gov.ph/" target="_blank" rel="noopener noreferrer" class="ext-link">
-            <span class="ext-link__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            </span>
-            <div class="ext-link__info">
-              <span class="ext-link__name">NBI — Cybercrime Division</span>
-              <span class="ext-link__url">nbi.gov.ph</span>
-            </div>
-          </a>
-
-          <a href="https://acg.pnp.gov.ph/" target="_blank" rel="noopener noreferrer" class="ext-link">
-            <span class="ext-link__icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            </span>
-            <div class="ext-link__info">
-              <span class="ext-link__name">PNP Anti-Cybercrime Group</span>
-              <span class="ext-link__url">acg.pnp.gov.ph</span>
-            </div>
-          </a>
-        </div>
-
+        <p class="page-subtitle">Recognize the patterns Suriin AI looks for, and learn what to check before you act.</p>
+        <section class="content-card awareness-intro" aria-labelledby="awareness-scope">
+          <span class="awareness-eyebrow">Know the pattern. Pause. Verify.</span>
+          <h2 id="awareness-scope">Eight scam categories, one safer habit</h2>
+          <p>This guide follows the categories in Suriin AI’s current NLP model. Read the warning signs, then verify the sender or offer through a separate, trusted channel.</p>
+          <p>A model prediction is a signal for review, not proof of fraud or safety. Categories can overlap in real messages. The examples below are fictional teaching examples, not model test results.</p>
+          <a href="#awareness-references">Read the research and guidance behind this page</a>
+        </section>
+        <nav class="awareness-index" aria-label="Scam categories">
+<a href="#category-credential_phishing">Credential phishing</a>
+<a href="#category-investment">Investment scams</a>
+<a href="#category-prize_advance_fee">Prize &amp; advance-fee scams</a>
+<a href="#category-job_task">Job &amp; task scams</a>
+<a href="#category-shopping">Shopping scams</a>
+<a href="#category-romance">Romance scams</a>
+<a href="#category-emergency_impersonation">Emergency impersonation</a>
+<a href="#category-other_scam">Other scam patterns</a>
+</nav><div class="awareness-grid">
+<article class="content-card awareness-category" id="category-credential_phishing" data-model-category="credential_phishing">
+      <span class="awareness-eyebrow">Pattern 01</span><h2>Credential phishing</h2>
+      <p>A message or imitation sign-in page tries to capture your account credentials or financial details. It may pretend to be your bank, an e-wallet, or another trusted service. <span class="awareness-citations"><a href="#awareness-ref-1" aria-label="Reference 1">[1]</a> <a href="#awareness-ref-9" aria-label="Reference 9">[9]</a></span></p>
+      <h3>Warning signs</h3><p>An unexpected account-verification link; a request for a password or one-time code; a claim that your account will be locked.</p>
+      <blockquote><span>Illustrative example</span>Your e-wallet will be locked. Verify your password and OTP at this link now.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Open the official app or type the known website address yourself. Contact the organization through a channel you already trust.</p></div>
+    </article>
+<article class="content-card awareness-category" id="category-investment" data-model-category="investment">
+      <span class="awareness-eyebrow">Pattern 02</span><h2>Investment scams</h2>
+      <p>An offer uses promises of easy profits or low-risk returns to persuade you to transfer money. Fake dashboards and testimonials can make a nonexistent investment look successful. <span class="awareness-citations"><a href="#awareness-ref-2" aria-label="Reference 2">[2]</a></span></p>
+      <h3>Warning signs</h3><p>Guaranteed profits; pressure to deposit more; earnings visible on a screen but withdrawals blocked.</p>
+      <blockquote><span>Illustrative example</span>Guaranteed weekly profit. Deposit today and invite your friends to earn more.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Verify the provider independently and question guaranteed returns. Screenshots and testimonials are not proof that an investment is legitimate.</p></div>
+    </article>
+<article class="content-card awareness-category" id="category-prize_advance_fee" data-model-category="prize_advance_fee">
+      <span class="awareness-eyebrow">Pattern 03</span><h2>Prize &amp; advance-fee scams</h2>
+      <p>A promised prize or benefit is used to demand payment first. The claimed reward may never exist, even if the sender presents official-looking documents. <span class="awareness-citations"><a href="#awareness-ref-3" aria-label="Reference 3">[3]</a></span></p>
+      <h3>Warning signs</h3><p>A processing fee to release winnings; repeated requests for tax or delivery payments; demands for financial details to claim a prize.</p>
+      <blockquote><span>Illustrative example</span>Congratulations! You won a prize. Send the release fee before we can transfer it.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Do not pay to release an unexpected prize. Check the promotion with the real organization using independently found contact details.</p></div>
+    </article>
+<article class="content-card awareness-category" id="category-job_task" data-model-category="job_task">
+      <span class="awareness-eyebrow">Pattern 04</span><h2>Job &amp; task scams</h2>
+      <p>A fake job offers earnings for simple online tasks, then asks you to deposit your own money to continue or withdraw supposed earnings. <span class="awareness-citations"><a href="#awareness-ref-4" aria-label="Reference 4">[4]</a></span></p>
+      <h3>Warning signs</h3><p>Unexpected recruitment messages; a growing balance that cannot be withdrawn; payments needed to unlock the next task.</p>
+      <blockquote><span>Illustrative example</span>Finish these product tasks, then top up your balance to unlock your commission.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Do not deposit money to unlock wages or task earnings. Verify the employer outside the recruitment conversation.</p></div>
+    </article>
+<article class="content-card awareness-category" id="category-shopping" data-model-category="shopping">
+      <span class="awareness-eyebrow">Pattern 05</span><h2>Shopping scams</h2>
+      <p>A seller or storefront misrepresents goods or fails to provide what was advertised. Low prices, polished pages, and high ratings alone do not establish trust. <span class="awareness-citations"><a href="#awareness-ref-5" aria-label="Reference 5">[5]</a></span></p>
+      <h3>Warning signs</h3><p>An implausible bargain; unclear delivery or refund terms; pressure to use payment methods with little recourse.</p>
+      <blockquote><span>Illustrative example</span>Branded phone at a huge discount. Pay immediately; no returns and no questions.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Check independent seller information and return terms. Keep the listing, messages, and receipt; avoid relying on ratings alone.</p></div>
+    </article>
+<article class="content-card awareness-category" id="category-romance" data-model-category="romance">
+      <span class="awareness-eyebrow">Pattern 06</span><h2>Romance scams</h2>
+      <p>Someone uses a fabricated online relationship to build trust and later request money. Research describes both financial loss and emotional harm; being targeted is not a personal failing. <span class="awareness-citations"><a href="#awareness-ref-6" aria-label="Reference 6">[6]</a> <a href="#awareness-ref-7" aria-label="Reference 7">[7]</a></span></p>
+      <h3>Warning signs</h3><p>Requests for money after building intimacy; repeated emergencies; excuses that prevent meeting.</p>
+      <blockquote><span>Illustrative example</span>I love you. I cannot access my money overseas. Please pay this emergency fee for me.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Pause before transferring money to an online contact. Discuss the request with someone you trust and verify the story independently.</p></div>
+    </article>
+<article class="content-card awareness-category" id="category-emergency_impersonation" data-model-category="emergency_impersonation">
+      <span class="awareness-eyebrow">Pattern 07</span><h2>Emergency impersonation</h2>
+      <p>Someone pretends to be a relative, friend, or authority figure and invents an urgent crisis to obtain money. A familiar name or convincing voice is not sufficient verification. <span class="awareness-citations"><a href="#awareness-ref-8" aria-label="Reference 8">[8]</a></span></p>
+      <h3>Warning signs</h3><p>Urgent payment for an accident or arrest; instructions to keep the situation secret; a new number claiming to be a loved one.</p>
+      <blockquote><span>Illustrative example</span>This is your cousin. I am in trouble. Send money now and do not tell the family.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Call the person on a number you already know, or verify with another trusted contact before sending anything.</p></div>
+    </article>
+<article class="content-card awareness-category" id="category-other_scam" data-model-category="other_scam">
+      <span class="awareness-eyebrow">Pattern 08</span><h2>Other scam patterns</h2>
+      <p>The model includes a broad category for suspicious content outside its named groups. It is not a claim that every remaining scam has been individually learned or validated. <span class="awareness-citations"><a href="#awareness-ref-10" aria-label="Reference 10">[10]</a></span></p>
+      <h3>Warning signs</h3><p>A request for money, sensitive data, or device access that does not fit the other categories.</p>
+      <blockquote><span>Illustrative example</span>Your computer is infected. Call this number and give our technician remote access.</blockquote>
+      <div class="awareness-action"><h3>Before you act</h3><p>Verify the request through an independent channel. For example, do not give remote device access in response to an unsolicited technical-support warning.</p></div>
+    </article>
+</div>
+        <section class="content-card" data-model-category="non_scam" aria-labelledby="awareness-non-scam">
+          <h2 id="awareness-non-scam">What does “non-scam” mean?</h2>
+          <p>This is the model’s separate category for content it classifies as non-scam. It is not an independent verification of a person, business, link, or transaction. Missing context and model mistakes can affect a result; keep checking requests for money, credentials, or access.</p>
+        </section>
+        <section class="content-card" aria-labelledby="awareness-tactics">
+          <h2 id="awareness-tactics">Persuasion tactics can appear across categories</h2>
+          <p>The model also looks for these eight tactics. They are cues to examine in context, not automatic evidence of a scam. Research on phishing shows that different persuasive appeals can affect credibility differently; a keyword alone does not establish deception. <a href="#awareness-ref-9" aria-label="Reference 9">[9]</a> Emergency-scam guidance also describes pressure to act quickly and keep secrets. <a href="#awareness-ref-8" aria-label="Reference 8">[8]</a></p>
+          <dl class="awareness-tactics">
+<div data-model-technique="urgency"><dt>Urgency</dt><dd>Pressure to act immediately.</dd></div>
+<div data-model-technique="fear_threat"><dt>Fear or threat</dt><dd>Warnings of loss, punishment, or account closure.</dd></div>
+<div data-model-technique="authority_claim"><dt>Authority claim</dt><dd>Invoking a trusted institution or official role.</dd></div>
+<div data-model-technique="scarcity"><dt>Scarcity</dt><dd>Claiming only a few slots or a short window remain.</dd></div>
+<div data-model-technique="reward_lure"><dt>Reward lure</dt><dd>Using a prize, bonus, or profit as a hook.</dd></div>
+<div data-model-technique="social_proof"><dt>Social proof</dt><dd>Using apparent popularity or testimonials to build trust.</dd></div>
+<div data-model-technique="emotional_pressure"><dt>Emotional pressure</dt><dd>Appealing to affection, guilt, or concern.</dd></div>
+<div data-model-technique="secrecy"><dt>Secrecy</dt><dd>Asking you to hide the request from other people.</dd></div>
+</dl></section>
+        <section class="content-card awareness-references" id="awareness-references" aria-labelledby="awareness-references-title">
+          <h2 id="awareness-references-title">Research & references</h2>
+          <p>The category names come from Suriin AI’s model, not a universal research taxonomy. These sources support the explanations and protective guidance; they do not validate this model’s accuracy. US agency guidance is used for general scam patterns, not Philippine legal or reporting procedures.</p>
+          <ol>
+<li id="awareness-ref-1">Federal Trade Commission (FTC). <a href="https://consumer.ftc.gov/articles/how-recognize-avoid-phishing-scams" target="_blank" rel="noopener noreferrer">How To Recognize and Avoid Phishing Scams. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+<li id="awareness-ref-2">FTC. <a href="https://consumer.ftc.gov/articles/investment-scams" target="_blank" rel="noopener noreferrer">Investment Scams. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+<li id="awareness-ref-3">FTC. <a href="https://consumer.ftc.gov/articles/fake-prize-sweepstakes-and-lottery-scams" target="_blank" rel="noopener noreferrer">Fake Prize, Sweepstakes, and Lottery Scams. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+<li id="awareness-ref-4">FTC. <a href="https://consumer.ftc.gov/consumer-alerts/2024/11/task-scams-create-illusion-making-money" target="_blank" rel="noopener noreferrer">Task scams create the illusion of making money. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+<li id="awareness-ref-5">FTC. <a href="https://consumer.ftc.gov/articles/online-shopping" target="_blank" rel="noopener noreferrer">Online Shopping. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+<li id="awareness-ref-6">Coluccia, A., Pozza, A., Ferretti, F., Carabellese, F., Masti, A., &amp; Gualtieri, G. (2020). <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7254823/" target="_blank" rel="noopener noreferrer">Online Romance Scams: Relational Dynamics and Psychological Characteristics of the Victims and Scammers. A Scoping Review. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Peer-reviewed research · Clinical Practice &amp; Epidemiology in Mental Health, 16, 24–35. DOI: 10.2174/1745017902016010024</span></li>
+<li id="awareness-ref-7">Federal Bureau of Investigation (FBI). <a href="https://www.fbi.gov/how-we-can-help-you/common-frauds-and-scams/romance-scams" target="_blank" rel="noopener noreferrer">Romance Scams. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+<li id="awareness-ref-8">FTC. <a href="https://consumer.ftc.gov/articles/scammers-use-fake-emergencies-steal-your-money" target="_blank" rel="noopener noreferrer">Scammers Use Fake Emergencies To Steal Your Money. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+<li id="awareness-ref-9">Baryshevtsev, M., &amp; McGlynn, J. (2020). <a href="https://pubmed.ncbi.nlm.nih.gov/32271628/" target="_blank" rel="noopener noreferrer">Persuasive Appeals Predict Credibility Judgments of Phishing Messages. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Peer-reviewed research · Cyberpsychology, Behavior, and Social Networking, 23(5), 297–302. DOI: 10.1089/cyber.2019.0592</span></li>
+<li id="awareness-ref-10">FTC. <a href="https://consumer.ftc.gov/articles/how-spot-avoid-and-report-tech-support-scams" target="_blank" rel="noopener noreferrer">How To Spot, Avoid, and Report Tech Support Scams. <span class="awareness-external">(opens in a new tab)</span></a><span class="awareness-source-kind">Consumer guidance</span></li>
+</ol><p class="awareness-reviewed">Sources reviewed 31 October 2026. Preserve relevant messages and transaction records if you suspect a scam. Use the reporting guidance for your own jurisdiction.</p>
+        </section>
       </main>
     </div>
   </div>
@@ -340,11 +257,9 @@
   <!-- Toast container -->
   <div class="toast-container" id="toast-container"></div>
 
-  <!-- Firebase SDK -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+  <!-- Supabase SDK -->
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
 
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>

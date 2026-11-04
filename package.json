@@ -1,0 +1,19 @@
+{
+  "type": "module",
+  "scripts": {
+    "migrate:supabase": "node scripts/migrate-firebase-to-supabase.js",
+    "test:migration": "node --test tests/migration.test.js",
+    "build:web": "node scripts/build-web.js",
+    "supabase:bridge": "node --env-file=.env scripts/supabase-bridge.js",
+    "test:supabase": "node --test tests/supabase.test.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.117.2",
+    "dotenv": "^18.0.5"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8",
+    "esbuild": "^0.28.2",
+    "firebase-admin": "^14.5.0"
+  }
+}

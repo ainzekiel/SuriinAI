@@ -1,0 +1,53 @@
+:root { color-scheme: dark; }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-bg: #f6f5fb;
+  --color-surface: #fff;
+  --color-surface-2: #eeecf7;
+  --color-border: rgba(47,35,82,.15);
+  --color-border-hover: rgba(47,35,82,.28);
+  --color-text-primary: #211d35;
+  --color-text-secondary: #555169;
+  --color-text-muted: #696479;
+  --color-brand-purple: #5c4bdc;
+  --color-brand-teal: #087c80;
+  --color-safe: #16733c;
+  --color-warn: #916000;
+  --color-crit: #bd293a;
+  --shadow-card: 0 4px 24px rgba(37,26,69,.1);
+  --theme-panel: #fff;
+  --theme-ink: #514b65;
+  --theme-accent: #5942c7;
+  --theme-safe: #16733c;
+  --theme-warning: #916000;
+  --theme-danger: #bd293a;
+  --theme-link: #086a82;
+  --theme-wash-rgb: 47, 35, 82;
+}
+.theme-toolbar { display: flex; justify-content: flex-end; padding: 8px 16px; background: var(--color-bg); }
+.theme-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 5px 10px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-text-primary); font: 600 12px/1.4 Inter, sans-serif; cursor: pointer; }
+.theme-switch__track { width: 28px; height: 16px; border-radius: 999px; background: #6c63ff; padding: 3px; }
+.theme-switch__track::before { content: ''; display: block; width: 10px; height: 10px; border-radius: 50%; background: white; transform: translateX(12px); }
+.theme-switch[aria-checked="false"] .theme-switch__track { background: #746d88; }
+.theme-switch[aria-checked="false"] .theme-switch__track::before { transform: translateX(0); }
+.theme-switch:focus-visible { outline: 3px solid var(--color-brand-purple); outline-offset: 3px; }
+/* A single outer scroller prevents long forms from being clipped by the body. */
+html:not(.inline-embed) body { max-height: none; overflow-y: visible; }
+html:not(.inline-embed) #auth-state { height: 552px; min-height: 0; }
+html:not(.inline-embed) .auth-privacy-scroll { min-height: 0; }
+html:not(.inline-embed) .auth-hero, html:not(.inline-embed) .auth-cta { flex-shrink: 0; }
+html[data-theme="light"] input::placeholder, html[data-theme="light"] textarea::placeholder { color: var(--color-text-muted); opacity: 1; }
+html[data-theme="light"] .gradient-text { background: none; -webkit-text-fill-color: var(--color-brand-purple); color: var(--color-brand-purple); }
+html[data-theme="light"] .layer-card { --layer-color: #625d72; }
+html[data-theme="light"] .layer-card[data-state="green"] { --layer-color: #16733c; }
+html[data-theme="light"] .layer-card[data-state="orange"] { --layer-color: #946000; }
+html[data-theme="light"] .layer-card[data-state="red"] { --layer-color: #bd293a; }
+html.inline-embed .theme-toolbar { padding: 6px 12px; }
+.header-actions .theme-switch { order: -1; flex-shrink: 0; }
+html.inline-embed .header-actions .theme-switch [data-theme-label] { display: none; }
+html.inline-embed .header-actions { gap: 4px; }
+html.inline-embed .header-actions .theme-switch { padding-inline: 6px; }
+#notif-feedback { padding: 12px; color: var(--color-crit); }
+/* Chrome sizes action popups from their content. A percentage width can shrink
+   the initial popup viewport; retain the original fixed width outside embeds. */
+html:not(.inline-embed), html:not(.inline-embed) body { width: 440px; min-width: 440px; }

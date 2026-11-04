@@ -1,0 +1,82 @@
+{
+  "categories": [
+    "non_scam",
+    "credential_phishing",
+    "investment",
+    "prize_advance_fee",
+    "job_task",
+    "shopping",
+    "romance",
+    "emergency_impersonation",
+    "other_scam"
+  ],
+  "techniques": [
+    "urgency",
+    "fear_threat",
+    "authority_claim",
+    "scarcity",
+    "reward_lure",
+    "social_proof",
+    "emotional_pressure",
+    "secrecy"
+  ],
+  "logit_order": [
+    "scam",
+    "category:non_scam",
+    "category:credential_phishing",
+    "category:investment",
+    "category:prize_advance_fee",
+    "category:job_task",
+    "category:shopping",
+    "category:romance",
+    "category:emergency_impersonation",
+    "category:other_scam",
+    "technique:urgency",
+    "technique:fear_threat",
+    "technique:authority_claim",
+    "technique:scarcity",
+    "technique:reward_lure",
+    "technique:social_proof",
+    "technique:emotional_pressure",
+    "technique:secrecy"
+  ],
+  "max_length": 128,
+  "dataset_sha": "28be864654f4e5d1566b07a52b0bec16e52fd620c74499072578198c2c79a440",
+  "seed": 42,
+  "split_file": "/content/drive/MyDrive/Fraud_Partial_Synthetic_Comparison/frozen_split.csv",
+  "thresholds": [
+    0.4,
+    0.30000000000000004,
+    0.45000000000000007,
+    0.45000000000000007,
+    0.1,
+    0.75,
+    0.25,
+    0.25,
+    0.4
+  ],
+  "checkpoint": "FacebookAI/xlm-roberta-base",
+  "training_version": "v2",
+  "task_loss_weights": {
+    "binary": 0.5,
+    "category": 2.0,
+    "technique": 1.0
+  },
+  "category_weights": [
+    0.39526012539863586,
+    0.8820590972900391,
+    0.9861719608306885,
+    0.9861719608306885,
+    1.0542622804641724,
+    1.1387333869934082,
+    1.18578040599823,
+    1.18578040599823,
+    1.18578040599823
+  ],
+  "classification": "grouped binary + categorical + multilabel logits",
+  "threshold_selection": "validation-only, after quantization",
+  "quantized_ops": [
+    "MatMul",
+    "Gemm"
+  ]
+}

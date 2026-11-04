@@ -1,462 +1,99 @@
-/**
- * admin-analytics.js — Admin Threat Analytics dashboard.
- * Displays threat patterns, AI-expert alignment, and platform activity.
- */
-
-'use strict';
-
-let domainsChart = null;
-let alignmentChart = null;
-let activityChart = null;
-
-let _allReports = [];
-let _allUsers = [];
-let _perfPeriod = 'daily';
-
-// ── Boot ─────────────────────────────────────────────────────────────────────
-
-window.addEventListener('suriin:auth-ready', (e) => {
-  const { role } = e.detail;
-
-  if (role !== 'admin') {
-    window.location.href = '/admin-dashboard';
-    return;
+/* One filter model drives all three tabs and the printed PDF. */
+(() => {
+ 'use strict';
+ const $=id=>document.getElementById(id),m=()=>window.SuriinAdminMetrics;
+ let reports=[],users=[],ready=false,visible=20,tab='threat-trends',updated=null;
+ const node=(tag,value)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;return e;};
+ const date=v=>{const t=Date.parse(v);return Number.isFinite(t)?t:null;};
+ function bounds(value,start,end,now=new Date()){
+  if(value==='all')return [-Infinity,Infinity];
+  const day=86400000,today=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate());
+  if(value==='custom'){const a=date(start),b=date(end);if(a===null||b===null||a>b)throw Error('Choose a valid start and end date.');return [a,b+day];}
+  return [today-(Number(value)-1)*day,today+day];
+ }
+ const inPeriod=(value,range)=>{const t=date(value);return t===null?range[0]===-Infinity:t>=range[0]&&t<range[1];};
+ const group=(rows,key)=>{const counts=new Map();for(const r of rows){const label=key(r);counts.set(label,(counts.get(label)||0)+1);}return [...counts].sort((a,b)=>b[1]-a[1]);};
+ function platform(r){try{let h=new URL(r.url).hostname.replace(/^www\./,'');return /(^|\.)(facebook\.com|messenger\.com)$/.test(h)?'Facebook':h;}catch{return 'Not recorded';}}
+ function resolvedTime(r){return r.resolvedAt||r.resolved_at||r.reviewedAt||r.reviewed_at;}
+ function performance(all,staff,range){return staff.filter(u=>String(u.role).toLowerCase()==='expert').map(u=>{
+  const owned=all.filter(r=>(r.assigned_to||r.reviewedBy||r.updated_by)===u.id);
+  const done=owned.filter(r=>m().resolved(r)&&date(resolvedTime(r))!==null&&inPeriod(resolvedTime(r),range));
+  const durations=done.map(r=>{const a=date(r.claimedAt||r.claimed_at),b=date(resolvedTime(r));return a!==null&&b!==null&&b>=a?b-a:null;}).filter(t=>t!==null);
+  return {id:u.id,name:u.displayName||u.name||'Expert',active:owned.filter(r=>!m().resolved(r)).length,resolved:done.length,average:durations.length?durations.reduce((a,b)=>a+b,0)/durations.length:null,scam:done.filter(r=>m().expertVerdict(r)===true).length,safe:done.filter(r=>m().expertVerdict(r)===false).length};
+ }).sort((a,b)=>b.resolved-a.resolved||b.active-a.active);}
+ function empty(id,message,loading=false){const frame=$(id);frame.replaceChildren();frame.classList.toggle('is-loading',loading);const p=node('p',message);p.className='chart-empty';frame.append(p);}
+ function bars(id,entries,message='No reports in this period.'){
+  const frame=$(id);frame.replaceChildren();frame.classList.remove('is-loading');
+  if(!entries.length||!entries.some(e=>e[1]>0)){empty(id,message);return;}
+  const max=Math.max(...entries.map(e=>e[1]),1),list=node('div');list.className='bar-chart';
+  for(const [label,count] of entries){const row=node('div'),name=node('span',label),track=node('span'),fill=node('i'),value=node('strong',count);row.className='bar-row';track.className='bar-track';fill.style.width=(count/max*100)+'%';track.append(fill);row.append(name,track,value);list.append(row);}frame.append(list);
+ }
+ function timeline(rows){
+  const points=group(rows.filter(r=>date(r.created_at)!==null),r=>new Date(r.created_at).toISOString().slice(0,10)).sort((a,b)=>a[0].localeCompare(b[0]));
+  if(!points.length){empty('time-chart',rows.length?'Submission dates were not recorded.':'No reports in this period.');return;}
+  const frame=$('time-chart');frame.replaceChildren();frame.classList.remove('is-loading');
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 720 220');svg.setAttribute('role','img');svg.setAttribute('aria-label','Reports by recorded submission date; gaps are not zero-filled');
+  const max=Math.max(...points.map(p=>p[1])),first=date(points[0][0]),last=date(points.at(-1)[0]);
+  const add=(tag,attrs,label)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(label)e.textContent=label;svg.append(e);return e;};
+  add('path',{d:'M45 10V180H700',fill:'none',stroke:'#77748b'});add('text',{x:8,y:20,fill:'currentColor'},String(max));add('text',{x:24,y:184,fill:'currentColor'},'0');
+  for(const [day,count] of points){const x=first===last?370:55+(date(day)-first)/(last-first)*630,y=175-count/max*150;const dot=add('circle',{cx:x,cy:y,r:5,fill:'#9187ff'});const title=document.createElementNS(ns,'title');title.textContent=`${day}: ${count} reports`;dot.append(title);}
+  add('text',{x:50,y:208,fill:'currentColor'},points[0][0]);if(points.length>1)add('text',{x:600,y:208,fill:'currentColor'},points.at(-1)[0]);frame.append(svg);
+  const details=node('details'),summary=node('summary','View recorded counts');details.append(summary);for(const [day,count] of points)details.append(node('p',`${day}: ${count}`));frame.append(details,node('small','Only dates with recorded submissions are plotted. Gaps are not treated as zero.'));
+ }
+ function metrics(id,entries){const parent=$(id);parent.replaceChildren();for(const [label,value,caption] of entries){const box=node('article');box.className='reports-section metric-box';box.append(node('h3',label),node('strong',value));if(caption)box.append(node('small',caption));parent.append(box);}}
+ function showTab(next){tab=next;document.querySelectorAll('[role=tabpanel]').forEach(p=>p.hidden=p.id!==tab);document.querySelectorAll('[data-tab]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.tab===tab));b.tabIndex=b.dataset.tab===tab?0:-1;});const url=new URL(location.href);url.searchParams.set('tab',tab);history.replaceState(null,'',url);$('analytics-print-title').textContent=document.querySelector(`[data-tab="${tab}"]`).textContent;}
+ function linkOutcome(r){
+  const snapshot=r.scan_snapshot;
+  if(snapshot?.version===1){
+   const status=snapshot.checks?.links?.status;
+   if(status==='no_links')return 'no_links';
+   if(status!=='completed')return 'unknown';
+   if(!Array.isArray(snapshot.url_assessments)||!snapshot.url_assessments.length)return 'unknown';
+   return snapshot.url_assessments.some(link=>Number(link.score)>0)?'warning':'clear';
   }
-
-  initPerfPeriodButtons();
-  loadAnalytics();
-});
-
-// ── Expert Performance Period Filter ─────────────────────────────────────────
-
-function initPerfPeriodButtons() {
-  document.querySelectorAll('#perf-period-group button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      _perfPeriod = btn.dataset.period;
-      document.querySelectorAll('#perf-period-group button').forEach((b) => {
-        b.classList.toggle('btn--primary', b === btn);
-        b.classList.toggle('btn--ghost', b !== btn);
-      });
-      renderExpertPerformance(_allReports, _allUsers, _perfPeriod);
-    });
-  });
-}
-
-// ── Data Loading ───────────────────────────────────────────────────────────
-
-async function loadAnalytics() {
-  const db = window.__suriinFirestore;
-  if (!db) {
-    console.error('[SuriinAI Admin] Firestore not available.');
-    return;
-  }
-
-  try {
-    const [reportsSnapshot, usersSnapshot] = await Promise.all([
-      db.collection('Reports').get(),
-      db.collection('Users').get()
-    ]);
-
-    const reports = reportsSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    const users = usersSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-
-    _allReports = reports;
-    _allUsers = users;
-
-    renderExpertPerformance(reports, users, _perfPeriod);
-    renderDomainsChart(reports);
-    renderAlignmentChart(reports);
-    renderActivityChart(users, reports);
-    
-    // Remove skeletons and show charts
-    hideSkeletons();
-  } catch (err) {
-    console.error('[SuriinAI Admin] Failed to load analytics:', err);
-    // Still remove skeletons on error to show error state
-    hideSkeletons();
-  }
-}
-
-// ── Expert Performance Rendering ────────────────────────────────────────────
-
-function renderExpertPerformance(reports, users, period) {
-  const grid = document.getElementById('perf-cards-grid');
-  const empty = document.getElementById('perf-empty');
-  if (!grid) return;
-
-  // Remove skeleton cards
-  grid.querySelectorAll('.skeleton-perf-card').forEach(el => el.remove());
-
-  // Determine cutoff date
-  const now = Date.now();
-  const cutoffMs = period === 'daily' ? 86400000 : period === 'weekly' ? 604800000 : 2592000000;
-  const cutoff = now - cutoffMs;
-
-  // Filter resolved reports within period
-  const periodReports = reports.filter((r) => {
-    const reviewed = r.status === 'Reviewed' || r.status === 'reviewed';
-    if (!reviewed) return false;
-    const ts = r.resolvedAt?.toMillis?.() || r.reviewedAt?.toMillis?.() || r.updated_at?.toMillis?.() || 0;
-    return ts >= cutoff;
-  });
-
-  // Build expert-keyed stats
-  const expertMap = {};
-  periodReports.forEach((r) => {
-    const uid = r.reviewedBy || r.reviewed_by || null;
-    if (!uid) return;
-    if (!expertMap[uid]) {
-      expertMap[uid] = { resolved: 0, tatSum: 0, tatCount: 0, confirmed: 0, safe: 0 };
-    }
-    const stat = expertMap[uid];
-    stat.resolved++;
-    const resolvedTs = r.resolvedAt?.toMillis?.() || r.reviewedAt?.toMillis?.() || 0;
-    const createdTs = r.created_at?.toMillis?.() || 0;
-    if (resolvedTs && createdTs && resolvedTs > createdTs) {
-      stat.tatSum += (resolvedTs - createdTs) / 60000;
-      stat.tatCount++;
-    }
-    const verdict = (r.expert_verdict || r.expertVerdict || '').toLowerCase();
-    if (verdict === 'confirmed threat') stat.confirmed++;
-    else stat.safe++;
-  });
-
-  const expertUids = Object.keys(expertMap);
-  if (!expertUids.length) {
-    grid.innerHTML = '';
-    if (empty) empty.style.display = '';
-    return;
-  }
-  if (empty) empty.style.display = 'none';
-
-  // Resolve display names
-  const userLookup = {};
-  users.forEach((u) => { userLookup[u.id] = u.displayName || u.email || u.id; });
-
-  grid.innerHTML = expertUids.map((uid) => {
-    const s = expertMap[uid];
-    const name = userLookup[uid] || uid.slice(0, 8);
-    const avgTat = s.tatCount ? Math.round(s.tatSum / s.tatCount) : null;
-    const tatLabel = avgTat !== null ? (avgTat < 60 ? `${avgTat}m` : `${Math.round(avgTat / 60)}h ${avgTat % 60}m`) : '—';
-    const threatPct = s.resolved ? Math.round((s.confirmed / s.resolved) * 100) : 0;
-    return `
-      <div style="background: var(--clr-bg-card); border: 1px solid var(--clr-border); border-radius: var(--radius-lg); padding: var(--space-lg);">
-        <div style="font-size: var(--font-sm); font-weight: 600; color: var(--clr-text-primary); margin-bottom: var(--space-md); display: flex; align-items: center; gap: var(--space-sm);">
-          <span style="width:32px;height:32px;border-radius:50%;background:var(--clr-accent-muted);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--clr-accent);">${name.charAt(0).toUpperCase()}</span>
-          ${escapeHtml(name)}
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--space-sm);">
-          <div style="text-align:center;">
-            <div style="font-size:1.4rem;font-weight:700;color:var(--clr-text-primary);">${s.resolved}</div>
-            <div style="font-size:var(--font-xs);color:var(--clr-text-muted);margin-top:2px;">Resolved</div>
-          </div>
-          <div style="text-align:center;">
-            <div style="font-size:1.4rem;font-weight:700;color:var(--clr-text-primary);">${tatLabel}</div>
-            <div style="font-size:var(--font-xs);color:var(--clr-text-muted);margin-top:2px;">Avg TAT</div>
-          </div>
-          <div style="text-align:center;">
-            <div style="font-size:1.4rem;font-weight:700;color:${threatPct >= 50 ? '#ef4444' : '#22c55e'};">${threatPct}%</div>
-            <div style="font-size:var(--font-xs);color:var(--clr-text-muted);margin-top:2px;">Threats</div>
-          </div>
-        </div>
-        <div style="margin-top:var(--space-md);display:flex;gap:var(--space-xs);">
-          <span style="flex:1;background:rgba(239,68,68,0.12);color:#ef4444;border-radius:var(--radius-sm);padding:3px 6px;font-size:var(--font-xs);text-align:center;">&#x1F534; ${s.confirmed} Threats</span>
-          <span style="flex:1;background:rgba(34,197,94,0.12);color:#22c55e;border-radius:var(--radius-sm);padding:3px 6px;font-size:var(--font-xs);text-align:center;">&#x1F7E2; ${s.safe} Safe</span>
-        </div>
-      </div>`;
-  }).join('');
-}
-
-function escapeHtml(str) {
-  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-// ── Skeleton Handling ───────────────────────────────────────────────────────
-
-function hideSkeletons() {
-  // Remove is-skeleton classes from headers
-  document.querySelectorAll('.reports-header__title.is-skeleton, .reports-header__count.is-skeleton').forEach((el) => {
-    el.classList.remove('is-skeleton');
-    el.style.width = '';
-  });
-  
-  // Domains chart
-  const domainsSkeleton = document.getElementById('domains-skeleton');
-  const domainsCanvas = document.getElementById('domains-chart');
-  if (domainsSkeleton) domainsSkeleton.style.display = 'none';
-  if (domainsCanvas) domainsCanvas.style.display = 'block';
-  
-  // Alignment chart
-  const alignmentSkeleton = document.getElementById('alignment-skeleton');
-  const alignmentCanvas = document.getElementById('alignment-chart');
-  const alignmentCenter = document.getElementById('alignment-center-text');
-  if (alignmentSkeleton) alignmentSkeleton.style.display = 'none';
-  if (alignmentCanvas) alignmentCanvas.style.display = 'block';
-  if (alignmentCenter) alignmentCenter.style.display = 'block';
-  
-  // Activity chart
-  const activitySkeleton = document.getElementById('activity-skeleton');
-  const activityCanvas = document.getElementById('activity-chart');
-  if (activitySkeleton) activitySkeleton.style.display = 'none';
-  if (activityCanvas) activityCanvas.style.display = 'block';
-}
-
-// ── Chart 1: Most Exploited Domains (Pie Chart) ─────────────────────────────
-
-function renderDomainsChart(reports) {
-  const ctx = document.getElementById('domains-chart');
-  if (!ctx) return;
-
-  // Extract domains from URLs and count
-  const domainCounts = {};
-  reports.forEach((report) => {
-    const url = report.url || '';
-    try {
-      const domain = new URL(url).hostname.replace(/^www\./, '');
-      domainCounts[domain] = (domainCounts[domain] || 0) + 1;
-    } catch {
-      // Invalid URL, skip
-    }
-  });
-
-  // Sort by count and take top 8, bucket rest as "Others"
-  const sorted = Object.entries(domainCounts).sort((a, b) => b[1] - a[1]);
-  const top8 = sorted.slice(0, 8);
-  const others = sorted.slice(8).reduce((sum, [, count]) => sum + count, 0);
-
-  const labels = top8.map(([domain]) => domain);
-  const data = top8.map(([, count]) => count);
-
-  if (others > 0) {
-    labels.push('Others');
-    data.push(others);
-  }
-
-  // Color palette
-  const colors = [
-    '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
-    '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16',
-    '#6B7280'
-  ];
-
-  domainsChart = new Chart(ctx, {
-    type: 'pie',
-    data: {
-      labels: labels,
-      datasets: [{
-        data: data,
-        backgroundColor: colors.slice(0, labels.length),
-        borderWidth: 2,
-        borderColor: 'rgba(0,0,0,0.3)'
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: {
-          position: 'right',
-          labels: {
-            color: '#E5E7EB',
-            font: { size: 12 },
-            padding: 16,
-            boxWidth: 12
-          }
-        },
-        tooltip: {
-          callbacks: {
-            label: (context) => {
-              const total = context.dataset.data.reduce((a, b) => a + b, 0);
-              const percentage = ((context.raw / total) * 100).toFixed(1);
-              return `${context.label}: ${context.raw} (${percentage}%)`;
-            }
-          }
-        }
-      }
-    }
-  });
-}
-
-// ── Chart 2: AI vs Expert Alignment (Doughnut Chart) ────────────────────────
-
-function renderAlignmentChart(reports) {
-  const ctx = document.getElementById('alignment-chart');
-  if (!ctx) return;
-
-  // Filter to reviewed reports
-  const reviewedReports = reports.filter((r) =>
-    r.status === 'Reviewed' || r.status === 'Dismissed'
-  );
-
-  let aligned = 0;
-  let misaligned = 0;
-
-  reviewedReports.forEach((report) => {
-    const aiVerdict = report.ai_analysis?.status || report.ai_status || '';
-    const aiConfidence = report.ai_analysis?.confidence || 0;
-    const expertVerdict = report.expert_verdict || report.expertVerdict || '';
-    const status = report.status;
-
-    // Determine alignment
-    // Aligned: AI threat + Expert confirms threat, OR AI safe + Expert dismisses
-    const aiIsThreat = aiVerdict.toLowerCase().includes('scam') ||
-                       aiVerdict.toLowerCase().includes('threat') ||
-                       aiVerdict.toLowerCase().includes('phishing') ||
-                       aiConfidence < 0.5; // Low confidence often indicates threat
-
-    const expertConfirmedThreat = expertVerdict.toLowerCase().includes('threat') ||
-                                   expertVerdict.toLowerCase().includes('scam') ||
-                                   status === 'Reviewed';
-    const expertDismissed = status === 'Dismissed';
-
-    if ((aiIsThreat && expertConfirmedThreat) || (!aiIsThreat && expertDismissed)) {
-      aligned++;
-    } else {
-      misaligned++;
-    }
-  });
-
-  // Update center text
-  const totalEl = document.getElementById('alignment-total');
-  if (totalEl) totalEl.textContent = reviewedReports.length;
-
-  alignmentChart = new Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      labels: ['Aligned', 'Misaligned'],
-      datasets: [{
-        data: [aligned, misaligned],
-        backgroundColor: ['#10B981', '#EF4444'],
-        borderWidth: 2,
-        borderColor: 'rgba(0,0,0,0.3)'
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '60%',
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: {
-            color: '#E5E7EB',
-            font: { size: 14 },
-            padding: 20
-          }
-        },
-        tooltip: {
-          callbacks: {
-            label: (context) => {
-              const total = context.dataset.data.reduce((a, b) => a + b, 0);
-              const percentage = total > 0 ? ((context.raw / total) * 100).toFixed(1) : 0;
-              return `${context.label}: ${context.raw} (${percentage}%)`;
-            }
-          }
-        }
-      }
-    }
-  });
-}
-
-// ── Chart 3: Platform Activity (Line Chart) ─────────────────────────────────
-
-function renderActivityChart(users, reports) {
-  const ctx = document.getElementById('activity-chart');
-  if (!ctx) return;
-
-  // Generate last 3 months labels
-  const months = [];
-  const today = new Date();
-  for (let i = 2; i >= 0; i--) {
-    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
-    months.push(d.toLocaleString('en-US', { month: 'short', year: 'numeric' }));
-  }
-
-  // Count user signups by month
-  const userSignups = months.map((monthLabel) => {
-    return users.filter((u) => {
-      const created = u.createdAt ? new Date(u.createdAt) : null;
-      if (!created) return false;
-      const label = created.toLocaleString('en-US', { month: 'short', year: 'numeric' });
-      return label === monthLabel;
-    }).length;
-  });
-
-  // Count reports filed by month
-  const reportsFiled = months.map((monthLabel) => {
-    return reports.filter((r) => {
-      const created = r.created_at ? new Date(r.created_at) : null;
-      if (!created) return false;
-      const label = created.toLocaleString('en-US', { month: 'short', year: 'numeric' });
-      return label === monthLabel;
-    }).length;
-  });
-
-  activityChart = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: months,
-      datasets: [
-        {
-          label: 'User Signups',
-          data: userSignups,
-          borderColor: '#3B82F6',
-          backgroundColor: 'rgba(59, 130, 246, 0.1)',
-          fill: true,
-          tension: 0.4,
-          pointRadius: 6,
-          pointBackgroundColor: '#3B82F6'
-        },
-        {
-          label: 'Reports Filed',
-          data: reportsFiled,
-          borderColor: '#F59E0B',
-          backgroundColor: 'rgba(245, 158, 11, 0.1)',
-          fill: true,
-          tension: 0.4,
-          pointRadius: 6,
-          pointBackgroundColor: '#F59E0B'
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: {
-        intersect: false,
-        mode: 'index'
-      },
-      plugins: {
-        legend: {
-          position: 'top',
-          align: 'end',
-          labels: {
-            color: '#E5E7EB',
-            font: { size: 12 },
-            usePointStyle: true,
-            padding: 20
-          }
-        },
-        tooltip: {
-          backgroundColor: 'rgba(0,0,0,0.8)',
-          titleColor: '#E5E7EB',
-          bodyColor: '#E5E7EB',
-          borderColor: 'rgba(255,255,255,0.1)',
-          borderWidth: 1,
-          padding: 12
-        }
-      },
-      scales: {
-        x: {
-          ticks: { color: '#9CA3AF' },
-          grid: { color: 'rgba(255,255,255,0.05)' }
-        },
-        y: {
-          ticks: { color: '#9CA3AF' },
-          grid: { color: 'rgba(255,255,255,0.05)' },
-          beginAtZero: true
-        }
-      }
-    }
-  });
-}
+  return r.url_heuristics?.is_suspicious===true?'warning':r.url_heuristics?.is_suspicious===false?'clear':'unknown';
+ }
+ function render(){
+  if(!ready)return;let range;try{range=bounds($('analytics-range').value,$('analytics-start').value,$('analytics-end').value);}catch(e){$('analytics-feedback').textContent=e.message;$('analytics-export').disabled=true;return;}
+  $('analytics-feedback').textContent='';$('analytics-export').disabled=false;
+  const period=reports.filter(r=>inPeriod(r.created_at,range)),label=$('analytics-range').selectedOptions[0].textContent+($('analytics-range').value==='custom'?`: ${$('analytics-start').value} – ${$('analytics-end').value}`:'');
+  $('analytics-period-label').textContent=label+' · UTC · Reports use submission date; expert resolutions use resolution date. Active cases are current.';
+  metrics('trend-counts',[['Submitted reports',period.length],['Unresolved cases',period.filter(r=>!m().resolved(r)).length,'Submitted in this period'],['Expert-confirmed scam cases',period.filter(r=>m().resolved(r)&&m().expertVerdict(r)===true).length]]);
+  timeline(period);bars('platform-chart',group(period,platform));
+  const confirmed=$('category-mode').value==='confirmed',categoryRows=confirmed?period.filter(r=>m().resolved(r)&&m().expertVerdict(r)===true):period;
+  bars('category-chart',group(categoryRows,r=>String(confirmed?(r.expert_category||r.expert_scam_category||'Not recorded'):(r.scan_snapshot?.scam_category||r.suspected_category||r.scam_category||r.scam_type||'Not recorded')).replaceAll('_',' ')),confirmed?'No expert-confirmed scam categories in this period.':'No reports in this period.');
+  const filter=$('admin-report-filter').value,drill=m().filter(period,filter).sort((a,b)=>(date(b.created_at)||0)-(date(a.created_at)||0));const tbody=$('admin-report-rows');tbody.replaceChildren();
+  for(const r of drill.slice(0,visible)){const tr=node('tr'),ref=node('td'),copy=node('button','Copy reference');ref.append(node('span',r.id.length>14?r.id.slice(0,8)+'…'+r.id.slice(-4):r.id));copy.className='btn btn--ghost btn--sm';copy.onclick=async()=>{try{await navigator.clipboard.writeText(r.id);copy.textContent='Copied';}catch{copy.textContent=r.id;}};ref.append(copy);if(r.scan_snapshot)window.UserReportView.checks(ref,r.scan_snapshot);tr.append(ref,node('td',r.status||'Unknown'),node('td',date(r.created_at)!==null?new Date(r.created_at).toLocaleDateString():'Not recorded'));tbody.append(tr);}
+  $('admin-report-count').textContent=`${drill.length} reports · Showing ${Math.min(visible,drill.length)}`;$('admin-report-more').hidden=drill.length<=visible;
+  const selectedExpert=new URLSearchParams(location.search).get('expert'),perf=performance(reports,users,range).filter(r=>!selectedExpert||r.id===selectedExpert);$('expert-filter-reset').hidden=!selectedExpert;
+  bars('expert-chart',perf.map(r=>[r.name,r.resolved]),'No resolved cases in this period.');const expertBody=$('expert-table');expertBody.replaceChildren();
+  for(const r of perf){const tr=node('tr');for(const value of [r.name,r.active,r.resolved,r.average===null?'—':`${Math.round(r.average/60000)} min`,r.scam,r.safe])tr.append(node('td',value));expertBody.append(tr);}
+  if(!perf.length){const tr=node('tr'),td=node('td','No expert accounts to display.');td.colSpan=6;tr.append(td);expertBody.append(tr);}
+  const eligible=period.filter(r=>m().resolved(r)&&m().aiVerdict(r)!==null&&m().expertVerdict(r)!==null),a=m().agreement(period);
+  metrics('quality-counts',[['AI–Expert agreement',a.percent===null?'—':a.percent+'%',a.eligible?`Based on ${a.eligible} reviewed cases`:'No reviewed cases yet.'],['Verdict changes',a.eligible?a.changes:'—',a.eligible+' comparable reviews'],['SEC advisory matches',period.filter(m().sec).length,'Reports with a recorded SEC match']]);
+  const matrix=[[0,0],[0,0]];for(const r of eligible)matrix[m().aiVerdict(r)?0:1][m().expertVerdict(r)?0:1]++;
+  $('verdict-directions-text').textContent=a.eligible?`Automated warning → expert safe: ${matrix[0][1]}. Automated no warning → expert scam: ${matrix[1][0]}.`:'No comparable reviewed cases yet.';
+  if(!eligible.length)empty('verdict-matrix','No reviewed cases yet.');else{const frame=$('verdict-matrix');frame.replaceChildren();frame.classList.remove('is-loading');const table=node('table');table.className='reports-table';const head=node('tr');for(const label of ['Automated / Expert','Scam','Safe'])head.append(node('th',label));table.append(head);matrix.forEach((values,i)=>{const tr=node('tr');tr.append(node('th',i?'No warning':'Warning'));values.forEach(n=>tr.append(node('td',n)));table.append(tr);});frame.append(table);}
+  bars('sources-chart',[
+   ['Automated warning recorded',period.filter(r=>m().aiVerdict(r)===true).length],['Automated no warning recorded',period.filter(r=>m().aiVerdict(r)===false).length],['Automated decision unavailable / not recorded',period.filter(r=>m().aiVerdict(r)===null).length],
+   ['SEC advisory match recorded',period.filter(m().sec).length],['SEC no match explicitly recorded',period.filter(r=>!m().sec(r)&&r.sec_match===false).length],['SEC outcome unavailable / not recorded',period.filter(r=>!m().sec(r)&&r.sec_match!==false).length],
+   ['Link warning explicitly recorded',period.filter(r=>linkOutcome(r)==='warning').length],['Link no warning explicitly recorded',period.filter(r=>linkOutcome(r)==='clear').length],['No eligible links recorded',period.filter(r=>linkOutcome(r)==='no_links').length],['Link outcome unavailable / not recorded',period.filter(r=>linkOutcome(r)==='unknown').length]
+  ]);
+ }
+ async function load(){ready=false;$('analytics-export').disabled=true;$('analytics-refresh').disabled=true;document.querySelectorAll('.chart-frame').forEach(e=>empty(e.id,'Loading…',true));
+  try{const [r,u]=await Promise.all([window.__suriinRecords.table('scam_reports').all(),window.__suriinRecords.table('users').all()]);reports=r.docs.map(d=>({id:d.id,...d.data()}));users=u.docs.map(d=>({id:d.id,...d.data()}));updated=new Date();ready=true;$('analytics-updated').textContent='Last updated: '+updated.toLocaleString();render();}
+  catch{document.querySelectorAll('.chart-frame').forEach(e=>{empty(e.id,'Couldn’t load data');const retry=node('button','Retry');retry.className='btn btn--ghost btn--sm';retry.onclick=load;e.append(retry);});$('admin-report-count').textContent='Couldn’t load data';$('verdict-directions-text').textContent='Couldn’t load data';$('analytics-feedback').textContent='Couldn’t load data. Retry to refresh all sections.';$('analytics-updated').textContent='Update failed';for(const id of ['trend-counts','quality-counts','admin-report-rows','expert-table'])$(id).replaceChildren();}
+  finally{$('analytics-refresh').disabled=false;}
+ }
+ window.addEventListener('suriin:auth-ready',e=>{if(e.detail.role!=='admin')return;
+  const params=new URLSearchParams(location.search),requested=params.get('tab')||location.hash.slice(1);showTab(['threat-trends','expert-performance','detection-quality'].includes(requested)?requested:params.has('expert')?'expert-performance':'threat-trends');
+  const reportFilter=params.get('reports');if(reportFilter)$('analytics-range').value='all';if(['all','unassigned','investigating','resolved','high-today'].includes(reportFilter))$('admin-report-filter').value=reportFilter;
+  document.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=()=>showTab(b.dataset.tab);b.onkeydown=ev=>{const buttons=[...document.querySelectorAll('[data-tab]')],i=buttons.indexOf(b);if(['ArrowLeft','ArrowRight','Home','End'].includes(ev.key)){ev.preventDefault();const next=ev.key==='Home'?0:ev.key==='End'?2:(i+(ev.key==='ArrowRight'?1:2))%3;buttons[next].click();buttons[next].focus();}};});
+  for(const id of ['analytics-range','analytics-start','analytics-end','category-mode','admin-report-filter'])$(id).onchange=()=>{$('analytics-custom').hidden=$('analytics-range').value!=='custom';visible=20;render();};
+  $('analytics-refresh').onclick=load;$('admin-report-more').onclick=()=>{visible+=20;render();};
+  let beforePrintLimit=20;$('analytics-export').title='Print the selected tab or save it as PDF';
+  $('analytics-export').onclick=()=>{if(ready){beforePrintLimit=visible;visible=Infinity;render();document.body.classList.add('analytics-print');window.print();}};window.addEventListener('afterprint',()=>{document.body.classList.remove('analytics-print');visible=beforePrintLimit;render();});
+  load();
+ });
+ window.SuriinAnalytics={bounds,inPeriod,performance};
+})();

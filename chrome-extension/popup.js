@@ -70,7 +70,7 @@ const resultLabel        = document.getElementById('result-label');
 const resultMessage      = document.getElementById('result-message');
 const confidenceBar      = document.getElementById('confidence-bar');
 const confidenceValue    = document.getElementById('confidence-value');
-const scannedTextPreview = document.getElementById('scanned-text-preview');
+
 
 // Report form (Flow A)
 const btnBackFromReport     = document.getElementById('btn-back-from-report');
@@ -135,23 +135,20 @@ const modalAutoScanConsent = document.getElementById('modal-autoscan-consent');
 const btnConsentAgree      = document.getElementById('btn-consent-agree');
 const btnConsentCancel     = document.getElementById('btn-consent-cancel');
 
-// Admin diagnostics view
-const adminSystemStatusLine = document.getElementById('admin-system-status');
-const adminExtensionApiStatusLine = document.getElementById('admin-extension-api-status');
-const adminScanEngineApiStatusLine = document.getElementById('admin-scan-engine-api-status');
-const adminLastCheckedLine = document.getElementById('admin-last-checked');
-const adminScrapeTestCard = document.getElementById('admin-scrape-test-card');
-const adminScrapeTestSummary = document.getElementById('admin-scrape-test-summary');
-const btnAdminRunScrapingTest = document.getElementById('btn-admin-run-scraping-test');
+// Admin diagnostics view (Operational Triage Overview metrics)
+const metricUnassignedValue = document.getElementById('metric-unassigned-value');
+const metricInvestigationValue = document.getElementById('metric-investigation-value');
+const metricCriticalValue = document.getElementById('metric-critical-value');
+const metricUnassignedDot = document.getElementById('metric-unassigned-dot');
+const metricInvestigationDot = document.getElementById('metric-investigation-dot');
+const metricCriticalDot = document.getElementById('metric-critical-dot');
+const btnAdminOpenAnalytics = document.getElementById('btn-admin-open-analytics');
 const btnAdminOpenDashboard = document.getElementById('btn-admin-open-dashboard');
-const adminSystemDot = document.getElementById('admin-system-dot');
-const adminExtApiDot = document.getElementById('admin-ext-api-dot');
-const adminScanApiDot = document.getElementById('admin-scan-api-dot');
 
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
 
 /** The local Python backend endpoint */
-const API_ENDPOINT = 'http://127.0.0.1:5000/api/scan-text';
+const API_ENDPOINT = 'http://127.0.0.1:5000/api/v1/scan';
 
 /** Web app URL */
 const WEB_APP_URL = 'http://127.0.0.1:5000';
@@ -283,6 +280,14 @@ function getDashboardPathForRole(role = userRole) {
 
 function applyInlineEmbedUI() {
   if (!isInlineEmbed) return;
+  const result = document.getElementById('view-result');
+  const footer = result.querySelector('.result-actions');
+  if (!result.querySelector('.result-scroll')) {
+    const content = document.createElement('div'); content.className = 'result-scroll';
+    for (const child of [...result.children]) if (child !== footer) content.appendChild(child);
+    result.prepend(content);
+  }
+
 
   const scannedBox = document.querySelector('.scanned-text-box');
   if (scannedBox) scannedBox.classList.add('hidden');
@@ -290,18 +295,7 @@ function applyInlineEmbedUI() {
   // Hard-hide consent modal — must never appear inside the inline iframe
   if (modalAutoScanConsent) modalAutoScanConsent.classList.add('hidden');
 
-  const prefillTextIds = [
-    'report-prefill-text',
-    'review-prefill-text',
-    'expert-confirm-prefill-text',
-    'investigate-prefill-text'
-  ];
 
-  prefillTextIds.forEach((id) => {
-    const el = document.getElementById(id);
-    const block = el?.closest('.form-prefill');
-    if (block) block.classList.add('hidden');
-  });
 }
 
 /** Holds the last scan result + text for pre-filling report forms */
@@ -325,6 +319,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.body.classList.add('inline-embed');
     window.addEventListener('message', (ev) => {
       const d = ev?.data;
+      if (ev.source === window.parent && d?.type === 'SURIIN_TARGET_VISIBILITY') {
+        document.querySelectorAll('[data-target-locate]').forEach(button => button.hidden = d.visible);
+        return;
+      }
       if (!d || typeof d !== 'object') return;
       if (d.type !== 'SURIIN_INLINE_OPEN') return;
       if (d.inlineContextId) inlineContextId = d.inlineContextId;
@@ -387,7 +385,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Always re-fetch user role from Firestore if authenticated
+  // Always re-fetch user role from PostgreSQL if authenticated
   // This ensures role is correct even if web app probe didn't capture it
   if (isAuthenticated) {
     await fetchAndUpdateUserRole();
@@ -425,6 +423,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     inlineSuccessType = autoModeScanResult.inlineSuccess?.type || null;
 
     lastScanData = {
+      ...autoModeScanResult,
       text: autoModeScanResult.text || '(Auto-scan result)',
       url: autoModeScanResult.url || '',
       confidence: autoModeScanResult.confidence || 0,
@@ -436,6 +435,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       breakdown: autoModeScanResult.breakdown || null,
       watchlist: autoModeScanResult.watchlist || null,
       ai_scan: autoModeScanResult.ai_scan || null,
+      sec_watchlist_hits: autoModeScanResult.sec_watchlist_hits || [],
       matched_company: autoModeScanResult.watchlist?.matched_company || null,
       ai_confidence: autoModeScanResult.ai_scan?.ai_confidence || 0,
       trigger_tokens: Array.isArray(autoModeScanResult.ai_scan?.trigger_tokens) ? autoModeScanResult.ai_scan.trigger_tokens : [],
@@ -479,9 +479,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         const [_activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (_activeTab?.id) {
           const _lsKey = `suriin_last_scan_tab_${_activeTab.id}`;
-          const _lsLocal = await chromeStorageLocalGet([_lsKey]);
+          await clearLegacyConversationCaches();
+          const _lsLocal = await chrome.storage.session.get([_lsKey]);
           const _ls = _lsLocal[_lsKey];
-          if (_ls && _ls.status && _ls._scanMode === 'manual' && currentScanMode === 'manual' && _ls._tabUrl === (_activeTab.url || '')) {
+          if (_ls?.conversation?.privacy_version === 2 && _ls.status && currentScanMode === 'manual' &&
+              (await chrome.tabs.sendMessage(_activeTab.id, {action:'CHECK_ANONYMOUS_CHAT', scanToken:_ls.conversation.scan_token}))?.current) {
             _restoredScan = _ls;
           }
         }
@@ -529,6 +531,8 @@ function showView(targetView) {
 
   if (!targetView) return;
   targetView.classList.remove('hidden');
+  window.suriinPlaceThemeControl?.(targetView);
+  if (isAuthenticated && (targetView === viewMain || targetView === viewAdminDiagnostics)) checkNotificationBadge();
   void targetView.offsetWidth;
   targetView.style.animation = '';
 
@@ -673,8 +677,8 @@ function attachEventListeners() {
   btnScan.addEventListener('click', handleScanTriggered);
 
   // ── Admin Diagnostics ──
-  if (btnAdminRunScrapingTest) {
-    btnAdminRunScrapingTest.addEventListener('click', handleAdminRunScrapingTest);
+  if (btnAdminOpenAnalytics) {
+    btnAdminOpenAnalytics.addEventListener('click', handleAdminOpenAnalytics);
   }
   if (btnAdminOpenDashboard) {
     btnAdminOpenDashboard.addEventListener('click', () => {
@@ -691,7 +695,7 @@ function attachEventListeners() {
   }
 
   // ── Settings View ──
-  btnBackFromSettings.addEventListener('click', () => showView(viewMain));
+  btnBackFromSettings.addEventListener('click', () => showView(userRole === 'admin' ? viewAdminDiagnostics : viewMain));
   btnDashboard.addEventListener('click', () => {
     if (!isAuthenticated) {
       showGuestLoginPrompt();
@@ -725,7 +729,7 @@ function attachEventListeners() {
     }
     // A6: clear persisted scan so reopening popup shows fresh main view
     chrome.tabs.query({ active: true, currentWindow: true }, ([_t]) => {
-      if (_t?.id) chrome.storage.local.remove([`suriin_last_scan_tab_${_t.id}`]);
+      if (_t?.id) chrome.storage.session.remove([`suriin_last_scan_tab_${_t.id}`]);
     });
     showView(viewMain);
   });
@@ -900,6 +904,7 @@ function attachEventListeners() {
 
   const mvBtnConfirm = document.getElementById('mv-btn-confirm');
   if (mvBtnConfirm) mvBtnConfirm.addEventListener('click', () => {
+    document.getElementById('mv-threat-reason').value = _mvChoices[_mvCursor]?.reason || '';
     _mvSaveChoice('confirm_scam');
     const tpl = document.getElementById('mv-remediation-template');
     const plan = document.getElementById('mv-remediation-plan');
@@ -931,6 +936,7 @@ function attachEventListeners() {
       if (_mvChoices[_mvCursor]?.verdict === 'confirm_scam') {
         _mvChoices[_mvCursor].template = document.getElementById('mv-remediation-template')?.value || '';
         _mvChoices[_mvCursor].notes = document.getElementById('mv-remediation-plan')?.value || '';
+        _mvChoices[_mvCursor].reason = document.getElementById('mv-threat-reason').value.trim();
       } else if (_mvChoices[_mvCursor]?.verdict === 'verify_safe') {
         _mvChoices[_mvCursor].template = document.getElementById('mv-safe-template')?.value || '';
         _mvChoices[_mvCursor].notes = document.getElementById('mv-safe-notes')?.value || '';
@@ -946,9 +952,15 @@ function attachEventListeners() {
     if (_mvChoices[_mvCursor]?.verdict === 'confirm_scam') {
       _mvChoices[_mvCursor].template = document.getElementById('mv-remediation-template')?.value || '';
       _mvChoices[_mvCursor].notes = document.getElementById('mv-remediation-plan')?.value || '';
+      _mvChoices[_mvCursor].reason = document.getElementById('mv-threat-reason').value.trim();
     } else if (_mvChoices[_mvCursor]?.verdict === 'verify_safe') {
       _mvChoices[_mvCursor].template = document.getElementById('mv-safe-template')?.value || '';
       _mvChoices[_mvCursor].notes = document.getElementById('mv-safe-notes')?.value || '';
+    }
+    const current = _mvChoices[_mvCursor];
+    if (current?.verdict === 'confirm_scam' && (!current.reason || !current.notes.trim())) {
+      alert('Enter an expert explanation and recommended actions.');
+      return;
     }
     const isLast = _mvCursor === _mvItems.length - 1;
     if (isLast) {
@@ -1010,7 +1022,7 @@ function attachEventListeners() {
   }
 
   // ── Notification Panel ──
-  if (btnBackFromNotif) btnBackFromNotif.addEventListener('click', () => showView(viewMain));
+  if (btnBackFromNotif) btnBackFromNotif.addEventListener('click', () => showView(userRole === 'admin' ? viewAdminDiagnostics : viewMain));
   if (btnViewDashboard) {
     btnViewDashboard.addEventListener('click', () => {
       chrome.tabs.create({ url: WEB_APP_URL + getDashboardPathForRole(userRole) });
@@ -1090,7 +1102,7 @@ function listenForAuthChanges() {
 }
 
 /**
- * Fetches user role from Firestore and updates state.
+ * Fetches user role from PostgreSQL and updates state.
  */
 async function fetchAndUpdateUserRole() {
   try {
@@ -1098,7 +1110,7 @@ async function fetchAndUpdateUserRole() {
     if (roleResponse?.success && roleResponse.role) {
       const _role = normalizeRole(roleResponse.role);
       if (_role !== userRole) {
-        console.log(`[SuriinAI] Role updated from Firestore: ${userRole} → ${_role}`);
+        console.log(`[SuriinAI] Role updated from PostgreSQL: ${userRole} → ${_role}`);
         userRole = _role;
         await chromeStorageLocalSet({ [STORAGE_KEY_USER_ROLE]: userRole });
         refreshRoleBasedUI();
@@ -1119,99 +1131,60 @@ async function initAdminDiagnosticsView() {
       emailEl.textContent = `Signed in as ${stored.suriin_user_email}`;
     }
   } catch (e) {}
-  await runAdminLiveChecks();
+  document.getElementById('btn-admin-refresh').onclick = fetchOperationalMetrics;
+  document.querySelectorAll('[data-admin-filter]').forEach(card => {
+    const open = () => chrome.tabs.create({url:`${WEB_APP_URL}/admin-analytics?reports=${card.dataset.adminFilter}#report-list`});
+    card.onclick = open;
+    card.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } };
+  });
+  await fetchOperationalMetrics();
 }
 
-function setAdminDiagnosticsLine(el, text, state, dotEl) {
-  if (!el) return;
-  el.textContent = text;
-  el.classList.remove('admin-diagnostics-ok', 'admin-diagnostics-bad', 'admin-diagnostics-checking');
-  if (state) el.classList.add(state);
-  if (dotEl) {
-    dotEl.classList.remove('dot-ok', 'dot-bad', 'dot-warn');
-    if (state === 'admin-diagnostics-ok')  dotEl.classList.add('dot-ok');
-    if (state === 'admin-diagnostics-bad') dotEl.classList.add('dot-bad');
-    if (state === 'admin-diagnostics-checking') { /* neutral grey */ }
+function setMetricLoadingState() {
+  // Set all metrics to loading state
+  if (metricUnassignedValue) { metricUnassignedValue.textContent = '—'; metricUnassignedValue.classList.add('loading'); }
+  if (metricInvestigationValue) { metricInvestigationValue.textContent = '—'; metricInvestigationValue.classList.add('loading'); }
+  if (metricCriticalValue) { metricCriticalValue.textContent = '—'; metricCriticalValue.classList.add('loading'); }
+
+  // Set dots to loading animation
+  if (metricUnassignedDot) metricUnassignedDot.className = 'admin-metric-dot loading';
+  if (metricInvestigationDot) metricInvestigationDot.className = 'admin-metric-dot loading';
+  if (metricCriticalDot) metricCriticalDot.className = 'admin-metric-dot loading';
+}
+
+function setMetricValues(metrics) {
+  for (const [element,key,dot] of [[metricUnassignedValue,'unassigned_queue',metricUnassignedDot],
+    [metricInvestigationValue,'under_investigation',metricInvestigationDot],
+    [metricCriticalValue,'high_risk_reports_today',metricCriticalDot]]) {
+    const count = metrics?.[key];
+    const valid = Number.isInteger(count) && count >= 0;
+    if (element) { element.textContent = valid ? String(count) : 'Unavailable'; element.classList.remove('loading'); }
+    if (dot) dot.className = 'admin-metric-dot ' + (valid ? 'ready' : 'unavailable');
   }
 }
 
-async function runAdminLiveChecks() {
-  setAdminDiagnosticsLine(adminSystemStatusLine, 'System Status: Checking...', 'admin-diagnostics-checking', adminSystemDot);
-  setAdminDiagnosticsLine(adminExtensionApiStatusLine, 'Extension API: Checking...', 'admin-diagnostics-checking', adminExtApiDot);
-  setAdminDiagnosticsLine(adminScanEngineApiStatusLine, 'Scan Engine API: Checking...', 'admin-diagnostics-checking', adminScanApiDot);
-
-  const nowLabel = (() => {
-    try { return new Date().toLocaleString(); } catch { return String(new Date()); }
-  })();
-
-  const [systemOk, extensionOk, scanEngineOk] = await Promise.all([
-    probeWebAppHealth(),
-    probeExtensionApi(),
-    probeScanEngineApi()
-  ]);
-
-  setAdminDiagnosticsLine(
-    adminSystemStatusLine,
-    systemOk ? 'System Status: Online' : 'System Status: Offline',
-    systemOk ? 'admin-diagnostics-ok' : 'admin-diagnostics-bad',
-    adminSystemDot
-  );
-  setAdminDiagnosticsLine(
-    adminExtensionApiStatusLine,
-    extensionOk ? 'Extension API: Connected' : 'Extension API: Disconnected',
-    extensionOk ? 'admin-diagnostics-ok' : 'admin-diagnostics-bad',
-    adminExtApiDot
-  );
-  setAdminDiagnosticsLine(
-    adminScanEngineApiStatusLine,
-    scanEngineOk ? 'Scan Engine API: Connected' : 'Scan Engine API: Disconnected',
-    scanEngineOk ? 'admin-diagnostics-ok' : 'admin-diagnostics-bad',
-    adminScanApiDot
-  );
-
-  if (adminLastCheckedLine) {
-    adminLastCheckedLine.textContent = `Last checked: ${nowLabel}`;
-  }
-}
-
-async function probeWebAppHealth() {
+async function fetchOperationalMetrics() {
+  setMetricLoadingState();
+  const refresh = document.getElementById('btn-admin-refresh'); refresh.disabled = true;
   try {
-    const res = await fetch(`${WEB_APP_URL}/api/health`, {
-      method: 'GET',
-      signal: AbortSignal.timeout(3000)
+    const stored = await chrome.storage.local.get(['suriin_id_token']);
+    const res = await fetch(`${WEB_APP_URL}/api/management-summary`, {
+      method:'GET',headers:{Authorization:`Bearer ${stored.suriin_id_token || ''}`},signal:AbortSignal.timeout(10000)
     });
-    return res.ok;
+    if (!res.ok) throw new Error('Unable to load');
+    const data = await res.json();
+    if (!data?.success || !data.metrics) throw new Error('Invalid metrics');
+    setMetricValues(data.metrics);
+    document.getElementById('admin-last-updated').textContent = 'Last updated: ' + new Date(data.updated_at).toLocaleTimeString();
   } catch {
-    return false;
-  }
+    setMetricValues(null);
+    document.getElementById('admin-last-updated').textContent = 'Update failed. Refresh to try again.';
+  } finally { refresh.disabled = false; }
 }
 
-async function probeExtensionApi() {
-  try {
-    const res = await fetch(`${WEB_APP_URL}/api/extension/status`, {
-      method: 'GET',
-      signal: AbortSignal.timeout(3000)
-    });
-    if (!res.ok) return false;
-    const data = await res.json().catch(() => null);
-    const status = String(data?.status || '').trim().toLowerCase();
-    return status === 'online';
-  } catch {
-    return false;
-  }
-}
-
-async function probeScanEngineApi() {
-  try {
-    await fetch(API_ENDPOINT, {
-      method: 'GET',
-      mode: 'no-cors',
-      signal: AbortSignal.timeout(3000)
-    });
-    return true;
-  } catch {
-    return false;
-  }
+async function handleAdminOpenAnalytics() {
+  // Route the manager straight to the admin analytics page
+  chrome.tabs.create({ url: `${WEB_APP_URL}/admin-analytics` });
 }
 
 async function extractViewportTextFromActiveTab() {
@@ -1230,38 +1203,6 @@ async function extractViewportTextFromActiveTab() {
     const text = extractionResults?.[0]?.result ?? '';
     return { text, url: tab.url || '' };
   }
-}
-
-async function handleAdminRunScrapingTest() {
-  if (adminScrapeTestCard) adminScrapeTestCard.classList.remove('hidden');
-  if (adminScrapeTestSummary) adminScrapeTestSummary.textContent = 'Last scraping test: Running...';
-
-  try {
-    const { text: rawText } = await extractViewportTextFromActiveTab();
-    const text = String(rawText || '').slice(0, 50000);
-    if (!text || text.trim().length < 5) {
-      throw new Error('Could not extract visible text from this page.');
-    }
-
-    const resp = await chrome.runtime.sendMessage({ action: 'MOCK_SCAN', text });
-    if (!resp?.success) {
-      throw new Error(resp?.error || 'Mock scan failed.');
-    }
-
-    const status = String(resp.status || resp.riskLevel || 'warning').trim().toLowerCase();
-    const score = typeof resp.score === 'number' ? resp.score : null;
-    const scoreLabel = score === null ? '' : ` (${Math.round(score)}%)`;
-
-    if (adminScrapeTestSummary) {
-      adminScrapeTestSummary.textContent = `Last scraping test: ${status}${scoreLabel}`;
-    }
-  } catch (err) {
-    if (adminScrapeTestSummary) {
-      adminScrapeTestSummary.textContent = `Last scraping test: Failed (${err.message})`;
-    }
-  }
-
-  await runAdminLiveChecks();
 }
 
 /**
@@ -1283,10 +1224,12 @@ function refreshRoleBasedUI() {
     if (lastScanData && lastScanData.status) {
       renderResult(
         {
+          ...lastScanData,
           status: lastScanData.status,
           scorePct: Number.isFinite(lastScanData.scorePct) ? lastScanData.scorePct : undefined,
           watchlist: lastScanData.watchlist || null,
           ai_scan: lastScanData.ai_scan || null,
+          sec_watchlist_hits: lastScanData.sec_watchlist_hits || [],
           message: lastScanData.message
         },
         lastScanData.text
@@ -1313,12 +1256,7 @@ function refreshRoleBasedUI() {
  * @returns {Promise<{isAuthenticated: boolean, role: string} | null>}
  */
 async function probeAuthenticationAndRoleFromWebAppTabs() {
-  const urlPatterns = [
-    'http://127.0.0.1:5000/*',
-    'http://localhost:5000/*',
-    'http://127.0.0.1:5500/*',
-    'http://localhost:5500/*'
-  ];
+  const urlPatterns = SuriinWebOrigins.map(origin => origin + '/*');
 
   const tabMap = new Map();
   for (const pattern of urlPatterns) {
@@ -1328,22 +1266,6 @@ async function probeAuthenticationAndRoleFromWebAppTabs() {
 
   const webAppTabs = Array.from(tabMap.values());
   if (webAppTabs.length === 0) return null;
-
-  // Check for dashboard URLs (quick path)
-  const dashboardTab = webAppTabs.find(tab => {
-    const url = tab.url || '';
-    return url.includes('/user-dashboard') || url.includes('/admin-dashboard') || url.includes('/expert-dashboard');
-  });
-  if (dashboardTab) {
-    // Try to get role from dashboard tab
-    try {
-      const response = await chrome.tabs.sendMessage(dashboardTab.id, { action: 'GET_WEBAPP_AUTH_STATE' });
-      if (response?.success && response.isAuthenticated === true) {
-        return { isAuthenticated: true, role: response.role || 'user' };
-      }
-    } catch (err) { /* ignore */ }
-    return { isAuthenticated: true, role: 'user' };
-  }
 
   // Probe each tab for auth state and role
   let sawExplicitFalse = false;
@@ -1399,14 +1321,14 @@ async function selectMode(mode) {
 
   if (mode !== 'manual') {
     chrome.tabs.query({ active: true, currentWindow: true }, ([_t]) => {
-      if (_t?.id) chrome.storage.local.remove([`suriin_last_scan_tab_${_t.id}`]);
+      if (_t?.id) chrome.storage.session.remove([`suriin_last_scan_tab_${_t.id}`]);
     });
   }
 
   if (mode === 'auto') {
-    chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' });
+    chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' }).catch(console.warn);
   } else {
-    chrome.runtime.sendMessage({ action: 'STOP_AUTO_SCAN' });
+    chrome.runtime.sendMessage({ action: 'STOP_AUTO_SCAN' }).catch(console.warn);
   }
 
   // Proactively clear any existing overlays/icons in the active tab when
@@ -1414,7 +1336,7 @@ async function selectMode(mode) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab && tab.id) {
-      chrome.tabs.sendMessage(tab.id, { action: 'CLEAR_SCAN_UI' }, () => { /* ignore errors */ });
+      chrome.tabs.sendMessage(tab.id, { action: 'CLEAR_SCAN_UI' }, () => { void chrome.runtime.lastError; });
     }
   } catch { }
 }
@@ -1462,38 +1384,109 @@ async function handleScanTriggered() {
   try {
     showLoadingState(true);
 
+    // CRITICAL FIX: Clear last scan data to prevent stale watchlist data
+    lastScanData = null;
+
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab || !tab.id) throw new Error('No active tab found.');
 
     if (currentScanMode === 'manual') {
-      let resp;
+      // Phase 1: Start scan and get scanId
+      let startResp;
       try {
-        resp = await chrome.tabs.sendMessage(tab.id, { action: 'SCAN_CURRENT_CHAT' });
+        startResp = await chrome.tabs.sendMessage(tab.id, { action: 'SCAN_CURRENT_CHAT' });
       } catch {
         throw new Error('Could not reach the page content script. Refresh the page and try again.');
       }
 
-      if (!resp?.success) {
-        throw new Error(resp?.error || 'Chat scan failed.');
+      if (!startResp?.success || !startResp.scanId) {
+        throw new Error(startResp?.error || 'Failed to start chat scan.');
+      }
+
+      const scanId = startResp.scanId;
+
+      // Phase 2: Poll for results (max 30 seconds)
+      let pollCount = 0;
+      const maxPolls = 60; // 60 * 500ms = 30 seconds
+      const pollInterval = 500; // 500ms between polls
+
+      let resp = null;
+      while (pollCount < maxPolls) {
+        await new Promise(r => setTimeout(r, pollInterval));
+        pollCount++;
+
+        try {
+          const pollResp = await chrome.tabs.sendMessage(tab.id, {
+            action: 'GET_SCAN_RESULT',
+            scanId
+          });
+
+          if (pollResp?.success && pollResp.overallStatus) {
+            resp = pollResp;
+            break; // Got final result
+          }
+
+          if (pollResp?.success === false && pollResp.error) {
+            throw new Error(pollResp.error);
+          }
+
+          // Still pending, continue polling
+        } catch (e) {
+          console.warn('[SuriinAI] Poll error:', e);
+          // Continue polling, don't throw yet
+        }
+      }
+
+      if (!resp) {
+        throw new Error('Chat scan timed out after 30 seconds.');
       }
 
       const threatCount = Number(resp.threatCount || 0);
-      const statusUpper = String(resp.overallStatus || '').toUpperCase();
-      const status = statusUpper === 'CRITICAL' ? 'critical' : (statusUpper === 'WARNING' ? 'warning' : 'safe');
-      const scorePct = Number.isFinite(resp.overallScore) ? Math.max(0, Math.min(100, Math.round(resp.overallScore))) : (status === 'critical' ? 100 : (status === 'warning' ? 75 : 0));
+      const worstResult = resp.worstResult || null;
+      const status = worstResult ? SuriinRisk.status(worstResult) : 'warning';
+      const scorePct = worstResult ? SuriinRisk.score(worstResult) : null;
       const total = Number(resp.totalBubblesScanned || 0);
 
-      const worstResult = resp.worstResult || null;
       const flaggedResults = Array.isArray(resp.flaggedResults) ? resp.flaggedResults : [];
       const threadBreakdown = Array.isArray(resp.threadBreakdown) ? resp.threadBreakdown : [];
-      const breakdownText = formatThreadBreakdown(threadBreakdown, flaggedResults, total);
+      const breakdownText = resp.conversation ? getResultSummary({...worstResult, conversation:resp.conversation}).reason : formatThreadBreakdown(threadBreakdown, flaggedResults, total);
+
+      // Aggregate sec_watchlist_hits from all flagged results and the dedicated field
+      const allSecHits = [];
+      // First, collect from the dedicated field passed by content.js
+      if (resp.worstResultSecHits && Array.isArray(resp.worstResultSecHits)) {
+        allSecHits.push(...resp.worstResultSecHits);
+      }
+      // Also collect from individual flagged results
+      for (const r of flaggedResults) {
+        if (r.sec_watchlist_hits && r.sec_watchlist_hits.length > 0) {
+          allSecHits.push(...r.sec_watchlist_hits);
+        }
+      }
+      // Deduplicate by matched_name
+      const seen = new Set();
+      const uniqueHits = [];
+      for (const hit of allSecHits) {
+        const key = hit.matched_name || hit.matched_with || JSON.stringify(hit);
+        if (!seen.has(key)) {
+          seen.add(key);
+          uniqueHits.push(hit);
+        }
+      }
+
       const scanResult = {
+        ...worstResult,
+        conversation: resp.conversation,
         status,
         scorePct,
-        confidence: scorePct / 100,
+        confidence: scorePct === null ? 0 : scorePct / 100,
         watchlist: worstResult?.watchlist || null,
         ai_scan: worstResult?.ai_scan || null,
-        breakdown: generateFallbackBreakdown(status),
+        sec_watchlist_hits: uniqueHits,
+        breakdown: worstResult?.breakdown || {},
+        input_type: worstResult?.input_type,
+        flags: worstResult?.flags || [],
+        reason: worstResult?.reason,
         message: total === 0
           ? 'No chat messages detected to scan.'
           : (threatCount > 0
@@ -1502,15 +1495,17 @@ async function handleScanTriggered() {
       };
 
       lastScanData = {
+        ...scanResult,
         text: breakdownText,
         rawText: String(worstResult?.text || flaggedResults[0]?.text || breakdownText).trim(),
-        url: tab.url || '',
+        url: SuriinPrivacy.origin(tab.url),
         confidence: scanResult.confidence,
         scorePct: scanResult.scorePct,
         status: scanResult.status,
         message: scanResult.message,
         watchlist: worstResult?.watchlist || null,
         ai_scan: worstResult?.ai_scan || null,
+        sec_watchlist_hits: uniqueHits,
         matched_company: worstResult?.watchlist?.matched_company || null,
         ai_confidence:   typeof worstResult?.ai_scan?.ai_confidence === 'number' ? worstResult.ai_scan.ai_confidence : 0,
         trigger_tokens:  Array.isArray(worstResult?.ai_scan?.trigger_tokens) ? worstResult.ai_scan.trigger_tokens : [],
@@ -1520,7 +1515,7 @@ async function handleScanTriggered() {
       showLoadingState(false);
       renderResult(scanResult, breakdownText, { threadBreakdown });
 
-      if (isExpertRole() && flaggedResults.length >= 2) {
+      if (!resp.conversation && isExpertRole() && flaggedResults.length >= 2) {
         openMultiVerdictView();
       } else {
         showView(viewResult);
@@ -1528,16 +1523,11 @@ async function handleScanTriggered() {
 
       // A6: persist last chat scan result for this tab
       try {
-        chrome.storage.local.set({ [`suriin_last_scan_tab_${tab.id}`]: {
-          ...lastScanData, _tabId: tab.id, _tabUrl: tab.url || '', _scanMode: currentScanMode
+        chrome.storage.session.set({ [`suriin_last_scan_tab_${tab.id}`]: {
+          ...lastScanData, _tabId: tab.id, _scanMode: currentScanMode
         }});
       } catch { }
 
-      try {
-        if (Array.isArray(resp.marks) && resp.marks.length > 0) {
-          chrome.tabs.sendMessage(tab.id, { action: 'APPLY_CHAT_HIGHLIGHTS', marks: resp.marks });
-        }
-      } catch { }
 
       return;
     }
@@ -1562,10 +1552,13 @@ async function handleScanTriggered() {
       return;
     }
 
-    const scanResult = await callScanAPI(sanitizedText);
+    // Normalize highlight text for API payloads
+const normalizedText = sanitizedText.replace(/[\r\n]+/g, ' ').trim();
+const scanResult = await callScanAPI(normalizedText);
 
     // Store scan data for report pre-fill (no persistence for highlight/page mode)
     lastScanData = {
+      ...scanResult,
       text: sanitizedText,
       url: tab.url || '',
       confidence: scanResult.confidence,
@@ -1573,7 +1566,8 @@ async function handleScanTriggered() {
       status: scanResult.status,
       message: scanResult.message,
       watchlist: scanResult.watchlist || null,
-      ai_scan: scanResult.ai_scan || null
+      ai_scan: scanResult.ai_scan || null,
+      sec_watchlist_hits: scanResult.sec_watchlist_hits || []
     };
 
     showLoadingState(false);
@@ -1624,60 +1618,14 @@ async function callScanAPI(text) {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(4000)
+      signal: AbortSignal.timeout(30000)
     });
 
     if (!response.ok) throw new Error(`API responded with status ${response.status}`);
 
     const data = await response.json();
 
-    // Normalize overall status
-    const overallStatusRaw = (data.overall_status ?? data.risk_status ?? data.status ?? '').toString().trim();
-    const overallStatusUpper = overallStatusRaw.toUpperCase();
-    let status = (data.status ?? '').toString().trim().toLowerCase();
-    if (!status) {
-      if (overallStatusUpper === 'CRITICAL') status = 'critical';
-      else if (overallStatusUpper === 'WARNING') status = 'warning';
-      else if (overallStatusUpper === 'SAFE') status = 'safe';
-      else status = 'warning';
-    }
-
-    // Score used for the UI progress bar (0/75/100). Prefer new payload.
-    let scorePct = null;
-    if (typeof data.overall_score === 'number') scorePct = data.overall_score;
-    else if (typeof data.score === 'number') scorePct = data.score;
-    else if (typeof data.overall_score === 'string' && data.overall_score.trim() !== '') scorePct = Number(data.overall_score);
-    else if (typeof data.score === 'string' && data.score.trim() !== '') scorePct = Number(data.score);
-
-    if (!Number.isFinite(scorePct)) scorePct = null;
-    if (scorePct === null) {
-      // Backward compat: old endpoints may provide confidence as 0..1 or 0..100
-      const confIn = data.confidence;
-      if (typeof confIn === 'number') {
-        scorePct = confIn <= 1 ? Math.round(confIn * 100) : Math.round(confIn);
-      }
-    }
-    if (!Number.isFinite(scorePct)) scorePct = 50;
-    scorePct = Math.max(0, Math.min(100, Math.round(scorePct)));
-
-    // Dual-layer payload (preferred)
-    const watchlist = data.watchlist && typeof data.watchlist === 'object' ? data.watchlist : null;
-    const aiScan = data.ai_scan && typeof data.ai_scan === 'object' ? data.ai_scan : null;
-
-    // Optional breakdown fallback (2 keys only)
-    const breakdown = data.breakdown && typeof data.breakdown === 'object'
-      ? data.breakdown
-      : generateFallbackBreakdown(status);
-
-    return {
-      status,
-      scorePct,
-      confidence: scorePct / 100,
-      watchlist,
-      ai_scan: aiScan,
-      breakdown,
-      message: data.message ?? 'Analysis complete.'
-    };
+    return SuriinRisk.normalize(data);
   } catch (fetchError) {
     console.error('[SuriinAI] API unreachable:', fetchError.message);
     throw new Error('Server offline or unreachable. Please ensure Flask backend is running.');
@@ -1729,21 +1677,24 @@ function formatThreadBreakdown(threadBreakdown, flaggedResults, total) {
 }
 
 function renderResult(result, originalText, opts = {}) {
+  // CRITICAL FIX: Explicitly reset warning styles and background variables
   viewResult.classList.remove('result-safe', 'result-warning', 'result-critical');
+  viewResult.style.setProperty('--result-bg', '');
+  viewResult.style.setProperty('--result-accent', '');
+
+  // Reset result icon and label to defaults
+  resultIcon.innerHTML = '';
+  resultLabel.textContent = 'Analyzing...';
 
   const labelEl = document.querySelector('.scanned-text-label');
   if (labelEl) {
     labelEl.textContent = Array.isArray(opts.threadBreakdown) && opts.threadBreakdown.length > 0
       ? '🛡️ Thread Threat Breakdown'
-      : 'Analyzed text excerpt:';
+      : 'Full analyzed text:';
   }
 
-  const allowLongPreview = Array.isArray(opts.threadBreakdown) && opts.threadBreakdown.length > 0;
   const sourceText = String(originalText || '');
-  const textPreview = allowLongPreview || sourceText.length <= 90
-    ? sourceText
-    : sourceText.substring(0, 87).trim() + '…';
-  scannedTextPreview.textContent = textPreview || '—';
+
 
   // Hide all action buttons initially
   btnExpertReview.classList.add('hidden');
@@ -1752,59 +1703,50 @@ function renderResult(result, originalText, opts = {}) {
   btnInvestigateFurther.classList.add('hidden');
   if (btnVerifySafe) btnVerifySafe.classList.add('hidden');
 
-  if (isAuthenticated && isAdminRole(userRole)) {
-    return;
+  renderScanResults(result);
+  renderConversationReview(result);
+  const level = getRiskPresentation(result).level;
+  if (!isAdminRole(userRole) && ((result.conversation && isExpertRole() && result.conversation.coverage.analyzed > 0) || ['warning', 'critical'].includes(SuriinRisk.status(result)))) {
+    if (isExpertRole()) {
+      btnConfirmScam.classList.remove('hidden');
+      btnInvestigateFurther.classList.remove('hidden');
+      if (btnVerifySafe) btnVerifySafe.classList.remove('hidden');
+    } else {
+      (level === 'CRITICAL' ? btnReportEvidence : btnExpertReview).classList.remove('hidden');
+    }
   }
 
-  const confidencePct = Number.isFinite(result.scorePct) ? result.scorePct : 50;
-  setTimeout(() => {
-    confidenceBar.style.width = `${confidencePct}%`;
-    confidenceValue.textContent = `${confidencePct}%`;
-  }, 150);
+  // Check if already reported and hide buttons if so to prevent duplicate submissions
+  try {
+    chrome.storage.local.get(['suriin_reported_texts','suriin_user_uid'], (stored) => {
+      const existing = (stored && typeof stored['suriin_reported_texts'] === 'object')
+        ? stored['suriin_reported_texts']
+        : {};
+      
+      const mainText = reportedScanText();
+      const mainKey = makeReportedKey(lastScanData.url, mainText);
+      const keys = lastScanData.conversation?.report_keys;
+      let isAlreadyReported = keys ? keys.length > 0 && keys.every(k => existing[stored.suriin_user_uid + '|' + k]) : !!existing[mainKey];
+      document.getElementById('chat-reported-badge').hidden = !isAlreadyReported;
 
-  // Render the security scan results checklist
-  renderSecurityScanResults(result);
+      if (!isAlreadyReported && Array.isArray(lastScanData.flaggedResults) && lastScanData.flaggedResults.length > 0) {
+        // For scan current chat with multiple messages, check if all flagged results are already reported
+        isAlreadyReported = lastScanData.flaggedResults.every(r => {
+          const itemKey = makeReportedKey(lastScanData.url, r.text);
+          return !!existing[itemKey];
+        });
+      }
 
-  switch (result.status) {
-    case 'safe':
-      viewResult.classList.add('result-safe');
-      resultIcon.innerHTML  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="38" height="38"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>';
-      resultLabel.textContent = 'Low Risk';
-      // No action buttons for safe results
-      break;
-    case 'warning':
-      viewResult.classList.add('result-warning');
-      resultIcon.innerHTML  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="38" height="38"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
-      resultLabel.textContent = 'Review Needed';
-      if (isExpertRole()) {
-        btnConfirmScam.classList.remove('hidden');
-        btnInvestigateFurther.classList.remove('hidden');
-        if (btnVerifySafe) btnVerifySafe.classList.remove('hidden');
-      } else {
-        btnExpertReview.classList.remove('hidden');
+      if (isAlreadyReported) {
+        btnExpertReview.classList.add('hidden');
+        btnReportEvidence.classList.add('hidden');
+        btnConfirmScam.classList.add('hidden');
+        btnInvestigateFurther.classList.add('hidden');
+        if (btnVerifySafe) btnVerifySafe.classList.add('hidden');
       }
-      break;
-    case 'critical':
-      viewResult.classList.add('result-critical');
-      resultIcon.innerHTML  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="38" height="38"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
-      resultLabel.textContent = 'CRITICAL RISK';
-      if (isExpertRole()) {
-        btnConfirmScam.classList.remove('hidden');
-        btnInvestigateFurther.classList.remove('hidden');
-        if (btnVerifySafe) btnVerifySafe.classList.remove('hidden');
-      } else {
-        btnReportEvidence.classList.remove('hidden');
-      }
-      break;
-    default:
-      viewResult.classList.add('result-warning');
-      resultIcon.innerHTML  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="38" height="38"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
-      resultLabel.textContent = 'Uncertain Result';
-      if (isExpertRole()) {
-        btnConfirmScam.classList.remove('hidden');
-        btnInvestigateFurther.classList.remove('hidden');
-        if (btnVerifySafe) btnVerifySafe.classList.remove('hidden');
-      }
+    });
+  } catch (err) {
+    console.error('[SuriinAI] Error checking reported button state:', err);
   }
 }
 
@@ -1813,42 +1755,264 @@ function renderResult(result, originalText, opts = {}) {
  * Updates the 3-layer breakdown display with severity badges and user-friendly text
  * @param {Object} result - Normalized result containing watchlist + ai_scan
  */
+function getRiskScore(data) {
+  return SuriinRisk.score(data);
+}
+
+function getRiskPresentation(data) {
+  return SuriinRisk.presentation(data);
+}
+
+const SIGN_LABELS = {
+  advance_fee: 'Payment required to claim a prize', credential_request: 'Asks for your verification code',
+  guaranteed_return: 'Promise of guaranteed investment returns', urgency: 'Pressure to act quickly',
+  scarcity: 'Limited-availability pressure', secrecy: 'Request to keep it secret',
+  fear_threat: 'Threat of account restrictions or penalties', authority_claim: 'Claim to represent an official organization',
+  social_proof: 'Claim that other people have benefited', emotional_pressure: 'Pressure involving love or personal loyalty'
+};
+const LEGACY_SIGN_MATCHES = {
+  urgency: /(?:urgent|immediately|hurry|act now|offer (?:expires|ends)[^.!?]{0,25})/i,
+  scarcity: /(?:only (?:\d+|one|two|three)[^.!?]{0,25}(?:slots?|remain)|limited (?:slots?|offer|stock)|last chance)/i,
+  secrecy: /(?:do not tell[^.!?]{0,35}|don't tell[^.!?]{0,35}|do not discuss[^.!?]{0,45}|keep (?:this|it) secret|between us)/i,
+  social_proof: /(?:thousands|hundreds|many people|everyone)[^.!?]{0,60}(?:joined|earned|invested|won|recommend)/i,
+  emotional_pressure: /(?:if you (?:love|care about|trust) me|prove your love|please help me)/i,
+  authority_claim: /(?:i am from|we are from|on behalf of|authorized by|official representative of)[^.!?]{0,45}/i,
+  fear_threat: /your (?:account|access)[^.!?]{0,35}(?:blocked|suspended|locked)/i
+};
+
+function getSupportedIndicators(data) {
+  const supplied = data.indicators ?? data.nlp_analysis?.indicators ?? data.ai_scan?.indicators;
+  const items = Array.isArray(supplied) ? supplied : (data.evidence || data.ai_scan?.evidence || []).flatMap(item => {
+    const match = LEGACY_SIGN_MATCHES[item.technique]?.exec(String(item.text || ''));
+    return match ? [{name:item.technique,text:match[0],source:'lexical_support'}] : [];
+  });
+  const unique = new Map();
+  for (const item of items) {
+    if (!SIGN_LABELS[item.name] || typeof item.text !== 'string' || !item.text.trim()) continue;
+    if (!unique.has(item.name)) unique.set(item.name, {...item,label:SIGN_LABELS[item.name]});
+  }
+  const priority = ['advance_fee','credential_request','guaranteed_return','fear_threat','urgency','scarcity','secrecy','authority_claim','social_proof','emotional_pressure'];
+  return [...unique.values()].sort((a,b) => priority.indexOf(a.name) - priority.indexOf(b.name));
+}
+
+function getResultSummary(data) {
+  if (data.conversation) {
+    const summary = getResultSummary({...data, conversation:null});
+    const coverage = data.conversation.coverage;
+    summary.reason = summary.reason.replaceAll('The message', 'This message');
+    if (!data.conversation.target_message_id && coverage.analyzed > 1) summary.reason = summary.reason.replaceAll('This message asks', 'These messages ask').replaceAll('This message', 'This conversation');
+    if (coverage.failed || coverage.omitted) summary.reason = 'Partial scan. ' + summary.reason;
+    return summary;
+  }
+  const level = SuriinRisk.level(data);
+  const analysis = data.nlp_analysis;
+  const flagged = analysis ? analysis.is_scam === true : SuriinRisk.warning(data);
+  const status = data.pipeline_status || data.status;
+  const allSigns = getSupportedIndicators(data);
+  const signs = flagged && status !== 'INFORMATIONAL_WARNING' ? allSigns : [];
+  const category = data.scam_type || analysis?.scam_type || data.ai_scan?.scam_type;
+  const titles = {credential_phishing:'Possible phishing scam',investment:'Possible investment scam',
+    prize_advance_fee:'Possible prize scam',job_task:'Possible job or task scam',shopping:'Possible shopping scam',
+    romance:'Possible romance scam',emergency_impersonation:'Possible impersonation scam',other_scam:'Possible scam'};
+  if (level === 'UNAVAILABLE') return {title:'Scan unavailable',reason:'No complete scan result is available.',
+    advice:'Try scanning again once the scanning service is available.',signs:[]};
+  if (status === 'BLACKLISTED') return {title:'Listed unsafe link',
+    reason:'A link in this message matches an unsafe-domain registry record.',
+    advice:'Avoid opening the link or sending money. Verify the sender through an official contact you find yourself.',signs:[]};
+  if (data.model_warning_scope === 'other_chat_message') return {title:'Suspicious message found in chat',
+    reason:'Another scanned message was flagged. This score comes from the highest-risk message in the chat.',
+    advice:'Verify any request before paying or sharing private information. Review the supporting messages for context.',signs:[]};
+  if (status === 'INFORMATIONAL_WARNING') return {title:'Business advisory',
+    reason:'A business name matches an advisory record. A mention alone does not prove a scam attempt.',
+    advice:'Read the official advisory and verify any offer through an independently obtained contact.',signs:[]};
+  if (flagged) {
+    let reason = 'The message resembles a scam pattern, but no specific wording was confirmed.';
+    if (signs.some(item => item.name === 'advance_fee')) reason = 'Asks you to pay before receiving a prize.';
+    else if (signs.some(item => item.name === 'credential_request')) reason = 'The message asks for your verification code.';
+    else if (signs.some(item => item.name === 'guaranteed_return')) reason = 'The message promotes an investment with guaranteed returns.';
+    else if (signs.some(item => item.name === 'fear_threat')) reason = 'The message uses a threat of account restrictions to pressure you.';
+    else if (signs.some(item => ['urgency','scarcity','secrecy'].includes(item.name))) reason = 'The message uses pressure or secrecy that deserves a closer check.';
+    const advice = category === 'credential_phishing' || signs.some(item => item.name === 'credential_request')
+      ? 'Don’t share passwords or codes. Verify the request through an official contact you find yourself.'
+      : 'Don’t pay or share codes. Verify through an official contact.';
+    return {title:titles[category] || 'Possible scam',reason,advice,signs};
+  }
+  if (Number(data.breakdown?.layer_2_url_score) > 0 && ['MEDIUM','HIGH','CRITICAL'].includes(level)) return {
+    title:'Suspicious link patterns',reason:'The link contains patterns that deserve a closer check. The destination has not been verified.',
+    advice:'Use the organization’s official website instead of following this link.',signs:[]};
+  if (['MEDIUM','HIGH','CRITICAL'].includes(level)) return {title:'Review this message',
+    reason:'Some scan checks raised concerns. See the details before deciding whether to trust this message.',
+    advice:'Verify the request through an official contact before paying or sharing private information.',signs:[]};
+  if (status === 'TRUSTED_DOMAIN_MATCH') return {title:'Trusted-domain match',
+    reason:'The hostname matches a registry record. The page and sender were not verified.',
+    advice:'Confirm any request through an official channel before paying or sharing private information.',signs:[]};
+  return {title:'No clear scam signs found',reason:'This scan found no clear warning signs. It does not verify the sender or offer.',
+    advice:'Stay cautious with unexpected requests for money, passwords, or codes.',signs:[]};
+}
+
+function renderIndicatorList(id, signs, limit = signs.length) {
+  const list = document.getElementById(id);
+  if (!list) return;
+  list.replaceChildren();
+  for (const sign of signs.slice(0,limit)) {
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.className = 'indicator-label';
+    label.textContent = ({advance_fee:'Upfront payment', urgency:'Time pressure', credential_request:'Verification code request'}[sign.name] || sign.label) + ':';
+    const quote = document.createElement('blockquote');
+    const text = sign.text.trim().replace(/\s+/g,' ');
+    const excerpt = (sign.name === 'advance_fee' ? /(?:₱|PHP\s*)[\d,]+(?:\.\d+)?\s+(?:processing|release|claim|registration)\s+fee/i.exec(text)?.[0] : sign.name === 'urgency' ? /offer\s+expires\s+today/i.exec(text)?.[0] : null) || text;
+    quote.textContent = `“${excerpt.length > 52 ? excerpt.slice(0,52).trimEnd() + '…' : excerpt}”`;
+    quote.title = sign.text;
+    item.appendChild(label);
+    item.appendChild(quote);
+    list.appendChild(item);
+  }
+}
+
+function renderResultSummary(data) {
+  const summary = getResultSummary(data);
+  const title = document.getElementById('result-title');
+  const explanation = document.getElementById('result-message');
+  const advice = document.getElementById('result-advice');
+  if (title) title.textContent = summary.title;
+  if (explanation) explanation.textContent = summary.reason;
+  if (advice) advice.textContent = summary.advice;
+  const section = document.getElementById('warning-signs');
+  if (section) section.hidden = summary.signs.length === 0;
+  renderIndicatorList('warning-signs-list',summary.signs,2);
+
+
+}
+
+function updateGaugeUI(data) {
+  const score = getRiskScore(data);
+  const presentation = getRiskPresentation(data);
+  viewResult.dataset.riskLevel = presentation.level.toLowerCase();
+  viewResult.style.setProperty('--risk-color', presentation.color);
+  resultLabel.textContent = presentation.label.toLowerCase().replace(/^./, letter => letter.toUpperCase());
+  confidenceBar.style.width = `${score ?? 0}%`;
+  confidenceValue.textContent = score === null ? '—' : `${score}/100`;
+  resultIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="38" height="38"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v5m0 3h.01"/></svg>';
+}
+
+function setCardState(id, state, badge, detail) {
+  const card = document.getElementById(id);
+  if (!card) return;
+  card.open = false;
+  card.dataset.state = state;
+  card.querySelector('.layer-badge').textContent = badge;
+  card.querySelector('.layer-detail').textContent = detail || '';
+}
+
+function renderFlagsList(flags, reason) {
+  const container = document.getElementById('threat-flags');
+  const list = document.getElementById('threat-flags-list');
+  if (!container || !list) return;
+  list.replaceChildren();
+  const items = Array.isArray(flags) ? flags.filter(flag => typeof flag === 'string' && flag.trim()) : [];
+  container.hidden = items.length === 0 && !reason;
+  document.getElementById('scan-reason').textContent = reason || '';
+  for (const flag of items) {
+    const item = document.createElement('li');
+    item.textContent = flag;
+    list.appendChild(item);
+  }
+}
+
+function renderScanResults(data) {
+  updateGaugeUI(data);
+  renderResultSummary(data);
+  const assessments = data.conversation?.assessments;
+  if (assessments?.length) {
+    const complete = !data.conversation.coverage.failed;
+    const business = assessments.map(r=>r.breakdown?.layer_1_list);
+    const urlChecks = assessments.filter(r=>!r.url_skipped);
+    const messageChecks = assessments.filter(r=>r.nlp_analysis && !r.nlp_skipped);
+    data = {...data,
+      flags:assessments.flatMap(r=>r.flags || []),
+      input_type:assessments.every(r=>r.input_type === 'TEXT_ONLY') ? 'TEXT_ONLY' : 'TEXT_WITH_URL',
+      url_skipped:assessments.every(r=>r.url_skipped), nlp_skipped:assessments.every(r=>r.nlp_skipped),
+      nlp_analysis:messageChecks.find(r=>r.nlp_analysis.is_scam)?.nlp_analysis || (complete ? messageChecks[0]?.nlp_analysis : null),
+      breakdown:{...data.breakdown,
+        layer_1_list:business.find(r=>r?.type === 'BLACKLIST') || business.find(r=>r?.matched) || (complete && business.every(Boolean) ? business[0] : null),
+        layer_2_url_score:complete && urlChecks.every(r=>Number.isFinite(r.breakdown?.layer_2_url_score)) ? Math.max(0,...urlChecks.map(r=>r.breakdown.layer_2_url_score)) : undefined}}
+  }
+  const breakdown = data.breakdown || {};
+  const l1 = breakdown.layer_1_list;
+  if (l1?.matched) {
+    const trusted = l1.type === 'WHITELIST';
+    const domain = l1.match_kind === 'domain' || l1.matched_domain;
+    setCardState('layer1-card', trusted ? 'neutral' : 'orange',
+      trusted ? domain ? 'Trusted-domain match' : 'Entity-name match' : `Registry advisory (${l1.source || 'Registry'})`,
+      [l1.entity_name, l1.matched_domain, trusted ? 'Sender identity is unverified.' : 'See context below.'].filter(Boolean).join(' · '));
+  } else if (l1) {
+    setCardState('layer1-card', 'neutral', 'No matching record', 'No business or domain record matched this scan.');
+  } else setCardState('layer1-card','neutral','Check unavailable','Business checks did not return a result.');
+  const l2 = breakdown.layer_2_url_score;
+  const linkReasons = [...new Set((data.flags || []).filter(flag => typeof flag === 'string' &&
+    /^(Link uses |Link shortener |Link returned |Link could not |Link is not |Possible lookalike or impersonation of )/.test(flag)))];
+  const linkExplanation = linkReasons.map(reason => reason.replace(
+    /^Possible lookalike or impersonation of (.+) outside its official domains\.$/,
+    'The address resembles $1 but uses a different domain.')).join(' ');
+  if (data.url_skipped) setCardState('layer2-card','neutral','Check unavailable',
+    'Link pattern checks were not run because a registry match determined the result.');
+  else if (!Number.isFinite(l2)) setCardState('layer2-card','neutral','Check unavailable',
+    'Link checks did not return a result. Try scanning again.');
+  else if (data.input_type === 'TEXT_ONLY') setCardState('layer2-card','neutral','No links to check',
+    'No eligible links were found in the assessed messages.');
+  else if (l2 === 0 && linkReasons.some(reason => /^(Link could not |Link is not )/.test(reason)))
+    setCardState('layer2-card','neutral','Link check unavailable',linkExplanation);
+  else setCardState('layer2-card',l2 > 0 ? 'orange' : 'neutral',
+    l2 > 0 ? 'Suspicious URL patterns found' : 'No suspicious URL patterns found—safety not guaranteed.',
+    l2 > 0 ? linkExplanation || 'The address triggered a suspicious-link check, but no specific explanation was returned.'
+      : 'The checked addresses did not trigger the available link checks. This does not verify the destination.');
+  const businessLines = [];
+  const linkLines = [];
+  for (const [index, scan] of (assessments?.length ? assessments : [data]).entries()) {
+    const prefix = assessments?.length > 1 ? 'Assessment ' + (index + 1) + ' · ' : '';
+    for (const match of scan.registry_matches || []) {
+      const kind = match.type === 'BLACKLIST' ? 'Advisory match' : 'Trusted-list match';
+      businessLines.push(prefix + [match.entity_name, match.matched_domain, kind, match.source,
+        match.context?.replaceAll('_', ' ')].filter(Boolean).join(' · '));
+    }
+    const checked = scan.url_assessments || [];
+    for (const link of checked) {
+      const reason = link.flags?.join(' ') || (link.score === 0 ? 'No suspicious URL patterns found—safety not guaranteed.' : 'Specific reason unavailable.');
+      linkLines.push(prefix + (link.url || link.domain) + ' · ' + reason);
+    }
+    for (const link of scan.url_findings || []) {
+      if (!checked.some(item => item.url === link.url)) linkLines.push(prefix + (link.url || link.domain) + ' · Pattern check not recorded.');
+    }
+  }
+  for (const [card, lines] of [['layer1-card', businessLines], ['layer2-card', linkLines]]) {
+    if (!lines.length) continue;
+    const detail = document.getElementById(card).querySelector('.layer-detail');
+    detail.textContent += '\n' + [...new Set(lines)].join('\n');
+  }
+  const analysis = data.nlp_analysis;
+  if (data.nlp_skipped || !analysis || typeof analysis.is_scam !== 'boolean') {
+    setCardState('layer3-card','neutral','Check unavailable',data.nlp_skipped
+      ? 'Message checks were not run for this result.' : 'Message checks did not return a result. Try scanning again.');
+  } else {
+    const reasons = {advance_fee:'Asks for payment before releasing a prize.',
+      credential_request:'Asks for your verification code.',urgency:'Pressures you to act quickly.',
+      scarcity:'Claims availability is limited.',secrecy:'Asks you to keep the request secret.',
+      guaranteed_return:'Promises guaranteed investment returns.',fear_threat:'Uses threats to pressure you.',
+      authority_claim:'Claims to represent an authority.',social_proof:'Uses claims of other people’s success to persuade you.',
+      emotional_pressure:'Uses emotional pressure.'};
+    const supported = getSupportedIndicators({...data,indicators:analysis.indicators || data.indicators});
+    const explanation = supported.map(item=>reasons[item.name]).filter(Boolean).slice(0,3).join(' ');
+    setCardState('layer3-card',analysis.is_scam ? 'orange' : 'neutral',
+      analysis.is_scam ? 'Scam warning signs found' : 'No strong warning signs found',
+      analysis.is_scam ? explanation || 'The wording resembles a scam pattern, but no specific passage was confirmed.'
+        : 'The assessed wording did not trigger strong scam indicators. This does not establish that the message is trustworthy.');
+  }
+
+}
+
 function renderSecurityScanResults(result) {
-  const container = document.getElementById('security-scan-results');
-  if (!container) return;
-
-  const aiRow = container.querySelector('.scan-result-item[data-layer="message-tone"]');
-  const watchRow = container.querySelector('.scan-result-item[data-layer="gov-records"]');
-  if (!aiRow || !watchRow) return;
-
-  // AI row
-  {
-    const aiScan = result?.ai_scan;
-    const aiStatus = String(aiScan?.status || '').trim().toUpperCase();
-    const isSuspicious = aiStatus === 'SUSPICIOUS';
-    const severity = isSuspicious ? 'warning' : 'safe';
-    const displayText = isSuspicious ? 'AI Flagged: Suspicious Pattern' : 'AI Scan: Clear';
-
-    aiRow.setAttribute('data-severity', severity);
-    const textEl = aiRow.querySelector('.scan-result-text');
-    if (textEl) textEl.textContent = displayText;
-  }
-
-  // Watchlist row
-  {
-    const wl = result?.watchlist;
-    const wlStatus = String(wl?.status || '').trim().toUpperCase();
-    const isMatched = wlStatus === 'MATCHED';
-    const severity = isMatched ? 'critical' : 'safe';
-    const company = wl?.matched_company || null;
-    const displayText = isMatched
-      ? (company ? `SEC Watchlist: ${company}` : 'SEC/DTI Watchlist Match')
-      : 'No Watchlist Match';
-
-    watchRow.setAttribute('data-severity', severity);
-    const textEl = watchRow.querySelector('.scan-result-text');
-    if (textEl) textEl.textContent = displayText;
-  }
+  renderScanResults(result);
 }
 
 /**
@@ -1873,6 +2037,22 @@ function getEmojiForSeverity(severity) {
  * Opens the appropriate report form and pre-fills fields from the last scan.
  * @param {'critical'|'moderate'} type
  */
+function renderReportEvidence(id, fallback) {
+  const container = document.getElementById(id);
+  container.replaceChildren();
+  container.classList.add('report-evidence-preview');
+  const items = lastScanData.conversation?.evidence_items || [];
+  if (!items.length) { container.textContent = fallback; return; }
+  container.previousElementSibling.textContent = 'Included supporting messages';
+  for (const item of items) {
+    const evidence = document.createElement('details');
+    const label = document.createElement('summary');
+    label.textContent = `${lastScanData.conversation.is_group ? 'Participant '+SuriinPrivacy.participantLabel(item.participant_number)+' · ' : ''}Message ${item.message_number}`;
+    const text = document.createElement('p'); text.textContent = item.text;
+    evidence.append(label, text); container.append(evidence);
+  }
+}
+
 function openReportForm(type) {
   const confidencePct = Math.round((lastScanData.confidence ?? 0) * 100);
   const truncatedUrl = lastScanData.url.length > 40
@@ -1886,8 +2066,8 @@ function openReportForm(type) {
     // Pre-fill Flow A form
     document.getElementById('report-prefill-url').textContent = truncatedUrl;
     document.getElementById('report-prefill-url').title = lastScanData.url;
-    document.getElementById('report-prefill-score').textContent = `${confidencePct}%`;
-    document.getElementById('report-prefill-text').textContent = truncatedText;
+    document.getElementById('report-prefill-score').textContent = `${confidencePct}/100`;
+    renderReportEvidence('report-prefill-text', truncatedText);
     // Reset form state
     document.getElementById('report-suspect-handle').value = '';
     document.getElementById('report-context').value = '';
@@ -1911,8 +2091,8 @@ function openReportForm(type) {
     // Pre-fill Flow B form
     document.getElementById('review-prefill-url').textContent = truncatedUrl;
     document.getElementById('review-prefill-url').title = lastScanData.url;
-    document.getElementById('review-prefill-score').textContent = `${confidencePct}%`;
-    document.getElementById('review-prefill-text').textContent = truncatedText;
+    document.getElementById('review-prefill-score').textContent = `${confidencePct}/100`;
+    renderReportEvidence('review-prefill-text', truncatedText);
     // Reset form state
     document.getElementById('review-suspect-handle').value = '';
     document.getElementById('review-reason').value = '';
@@ -1941,6 +2121,7 @@ function openReportForm(type) {
  */
 async function handleReportSubmit(type) {
   const isCritical = type === 'critical';
+  if (!(isCritical ? reportConsentCheckbox : reviewConsentCheckbox).checked) return;
   const submitBtn = isCritical ? btnSubmitReport : btnSubmitReview;
   const successEl = isCritical ? reportSuccess : reviewSuccess;
   const inlineSuccess = isCritical ? 'report' : 'expert_review';
@@ -1957,108 +2138,139 @@ async function handleReportSubmit(type) {
   const originalText = submitBtn.textContent;
   submitBtn.textContent = 'Submitting…';
 
-  const _rawFlagged = Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
-  // B3: deduplicate by text hash so each unique scam message = one report item
-  // Also skip near-duplicates (substring relationships)
-  const _seenTextKeys = new Set();
-  const _dedupedFlagged = _rawFlagged.filter((r) => {
-    const k = String(r.text || '').trim();
-    if (!k) return false;
-    // Skip if exact match already seen
-    if (_seenTextKeys.has(k)) return false;
-    // Skip if this text is a substring of any already-seen text (or vice-versa)
-    for (const existing of _seenTextKeys) {
-      if (k.includes(existing) || existing.includes(k)) {
-        return false;
-      }
-    }
-    _seenTextKeys.add(k);
-    return true;
-  });
-  const _hasFlagged = _dedupedFlagged.length > 0;
-  const _aiVerdict = String(lastScanData.status || '').toUpperCase() || 'WARNING';
-  const _threatSeverity = isCritical ? 'High' : 'Normal';
-  const payload = _hasFlagged
-    ? {
-        action: 'SUBMIT_BULK_REPORT',
-        data: {
-          items: _dedupedFlagged.map((r) => ({
-            text:           String(r.text || '').substring(0, 5000),
-            riskScore:      Number(r.score ?? 0) / 100,
-            aiStatus:       (() => { const s = String(r.ai_scan?.status || r.status || '').toUpperCase(); if (s === 'SUSPICIOUS') return 'WARNING'; if (s === 'MATCHED') return 'CRITICAL'; return s || 'WARNING'; })(),
-            aiConfidence:   typeof r.ai_scan?.ai_confidence === 'number' ? r.ai_scan.ai_confidence : 0,
-            matchedCompany: r.watchlist?.matched_company || null,
-            triggerTokens:  Array.isArray(r.ai_scan?.trigger_tokens) ? r.ai_scan.trigger_tokens : []
-          })),
-          url:              lastScanData.url,
-          aiVerdict:        _aiVerdict,
-          threatSeverity:   _threatSeverity,
-          userContext:      userContext,
-          sourceIdentifier: finalSuspect
-        }
-      }
-    : {
-        action: 'SUBMIT_REPORT',
-        data: {
-          evidence:         (lastScanData.rawText || lastScanData.text).substring(0, 5000),
-          url:              lastScanData.url,
-          riskScore:        lastScanData.confidence,
-          aiVerdict:        _aiVerdict,
-          threatSeverity:   _threatSeverity,
-          aiConfidence:     lastScanData.ai_confidence || 0,
-          matchedCompany:   lastScanData.matched_company || null,
-          triggerTokens:    Array.isArray(lastScanData.ai_scan?.trigger_tokens) ? lastScanData.ai_scan.trigger_tokens : [],
-          userContext:      userContext,
-          sourceIdentifier: finalSuspect
-        }
-      };
-
   try {
-    const response = await chrome.runtime.sendMessage(payload);
+    chrome.storage.local.get('suriin_reported_texts', async (stored) => {
+      const existing = (stored && typeof stored['suriin_reported_texts'] === 'object')
+        ? stored['suriin_reported_texts']
+        : {};
 
-    if (response?.success) {
-      // Background acknowledged the job (may still be in-flight).
-      // Show success UI immediately so the popup feels responsive.
-      const formElements = (isCritical ? viewReportForm : viewExpertReview)
-        .querySelectorAll('.form-prefill-group, .form-prefill, .form-group, .consent-row, .btn-danger, .btn-warning');
-      formElements.forEach(el => el.style.display = 'none');
-      successEl.classList.remove('hidden');
-      _forceSuccessResize(successEl);
-
-      if (isInlineEmbed && !response.pending) {
-        notifyInlineSuccess(inlineSuccess);
-      }
-
-      // If pending, watch storage for the final result (catches auth/network errors)
-      if (response.pending) {
-        const checkResult = (changes) => {
-          if (!('suriin_last_submit_result' in changes)) return;
-          chrome.storage.onChanged.removeListener(checkResult);
-          const r = changes.suriin_last_submit_result.newValue;
-          if (r && r.success) {
-            if (isInlineEmbed) notifyInlineSuccess(inlineSuccess);
-            return;
+      const _rawFlagged = !lastScanData.conversation && Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
+      // B3: deduplicate by text hash so each unique scam message = one report item
+      // Also skip near-duplicates (substring relationships)
+      const _seenTextKeys = new Set();
+      const _dedupedFlagged = _rawFlagged.filter((r) => {
+        const k = String(r.text || '').trim();
+        if (!k) return false;
+        // Skip if exact match already seen
+        if (_seenTextKeys.has(k)) return false;
+        // Skip if this text is a substring of any already-seen text (or vice-versa)
+        for (const existingVal of _seenTextKeys) {
+          if (k.includes(existingVal) || existingVal.includes(k)) {
+            return false;
           }
-          if (r && !r.success) {
-            successEl.classList.add('hidden');
-            formElements.forEach(el => el.style.display = '');
-            submitBtn.disabled = false;
-            submitBtn.textContent = originalText;
-            alert('Report submission failed: ' + (r.error || 'Unknown error'));
+        }
+        _seenTextKeys.add(k);
+        return true;
+      });
+
+      // Exclude already-reported items from the bulk reporting payload
+      const _unreportedFlagged = _dedupedFlagged.filter((r) => {
+        const itemKey = makeReportedKey(lastScanData.url, r.text);
+        return !existing[itemKey];
+      });
+
+      const _hasFlagged = _unreportedFlagged.length > 0;
+      const _aiVerdict = String(lastScanData.status || '').toUpperCase() || 'WARNING';
+      const _threatSeverity = isCritical ? 'High' : 'Normal';
+      const payload = _hasFlagged
+        ? {
+            action: 'SUBMIT_BULK_REPORT',
+            data: {
+              items: _unreportedFlagged.map((r) => ({
+                text:           String(r.text || ''),
+                riskScore:      Number(r.score ?? 0) / 100,
+                aiStatus:       (() => { const s = String(r.ai_scan?.status || r.status || '').toUpperCase(); if (s === 'SUSPICIOUS') return 'WARNING'; if (s === 'MATCHED') return 'CRITICAL'; return s || 'WARNING'; })(),
+                aiConfidence:   typeof r.ai_scan?.ai_confidence === 'number' ? r.ai_scan.ai_confidence : 0,
+                matchedCompany: r.watchlist?.matched_company || null,
+                triggerTokens:  Array.isArray(r.ai_scan?.trigger_tokens) ? r.ai_scan.trigger_tokens : []
+              })),
+              url:              lastScanData.url,
+              aiVerdict:        _aiVerdict,
+              threatSeverity:   _threatSeverity,
+              userContext:      userContext,
+              sourceIdentifier: finalSuspect
+            }
           }
-        };
-        chrome.storage.onChanged.addListener(checkResult);
-        // Auto-remove listener after 35s (past the fetch timeout)
-        setTimeout(() => chrome.storage.onChanged.removeListener(checkResult), 35000);
+        : {
+            action: 'SUBMIT_REPORT',
+            data: {
+              evidence:         (lastScanData.rawText || lastScanData.text),
+              url:              lastScanData.url,
+              riskScore:        lastScanData.confidence,
+              aiVerdict:        _aiVerdict,
+              threatSeverity:   _threatSeverity,
+              aiConfidence:     lastScanData.ai_confidence || 0,
+              matchedCompany:   lastScanData.matched_company || null,
+              triggerTokens:    Array.isArray(lastScanData.ai_scan?.trigger_tokens) ? lastScanData.ai_scan.trigger_tokens : [],
+              userContext:      userContext,
+              sourceIdentifier: finalSuspect
+            }
+          };
+
+      try {
+        const response = await sendReportPayload(payload);
+
+        if (response?.success) {
+          // Save reported texts state locally to sync icons across the page in real-time
+          try {
+            const textsToMark = [];
+            if (_dedupedFlagged.length > 0) {
+              _dedupedFlagged.forEach(item => {
+                if (item.text) textsToMark.push(item.text);
+              });
+            } else {
+              textsToMark.push(reportedScanText());
+            }
+            chrome.storage.local.get(['suriin_reported_texts','suriin_user_uid'], (stored2) => {
+              const existing2 = (stored2 && typeof stored2['suriin_reported_texts'] === 'object')
+                ? stored2['suriin_reported_texts']
+                : {};
+              if (lastScanData.conversation?.report_keys) {
+                for (const key of lastScanData.conversation.report_keys) existing2[stored2.suriin_user_uid + '|' + key] = inlineSuccess;
+                document.getElementById('chat-reported-badge').hidden = false;
+              } else textsToMark.forEach(text => {
+                const rKey = makeReportedKey(lastScanData.url, text);
+                existing2[rKey] = inlineSuccess;
+              });
+              chrome.storage.local.set({ 'suriin_reported_texts': existing2 }, () => {
+                if (isInlineEmbed) {
+                  notifyInlineSuccess(inlineSuccess);
+                }
+              });
+            });
+          } catch (err) {
+            console.error('[SuriinAI] Error saving reported texts state:', err);
+          }
+
+          // Show confirmation only after the backend returns this request's references.
+          const formElements = (isCritical ? viewReportForm : viewExpertReview)
+            .querySelectorAll('.form-prefill-group, .form-prefill, .form-group, .consent-row, .btn-danger, .btn-warning');
+          formElements.forEach(el => el.style.display = 'none');
+          successEl.classList.remove('hidden');
+          const confirmation = document.createElement('p');
+          confirmation.className = 'report-reference';
+          const references = response.reportIds || [response.reportId];
+          confirmation.style.color = "#86efac";
+          confirmation.textContent = `✓ Reported. Reference: ${references.filter(Boolean).join(', ') || 'Unavailable'}.`;
+          if (!response.alreadyReported) confirmation.textContent += ' Status: Awaiting expert review.';
+          successEl.querySelector('.report-reference')?.remove();
+          successEl.append(confirmation);
+          _forceSuccessResize(successEl);
+
+        } else {
+          submitBtn.disabled = false;
+          submitBtn.textContent = originalText;
+          alert('Submission failed: ' + (response?.error || 'Unknown error'));
+        }
+      } catch (e) {
+        console.error('[SuriinAI] handleReportSubmit error during background message:', e);
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalText;
+        alert('Error: ' + e.message);
       }
-    } else {
-      alert('Failed to submit report: ' + (response?.error || 'Unknown error'));
-      submitBtn.disabled = false;
-      submitBtn.textContent = originalText;
-    }
+    });
   } catch (err) {
-    console.error('[SuriinAI] Report submission error:', err);
-    alert('Failed to submit report. Please try again.');
+    console.error('[SuriinAI] handleReportSubmit error in storage retrieval:', err);
     submitBtn.disabled = false;
     submitBtn.textContent = originalText;
   }
@@ -2175,13 +2387,14 @@ function openExpertConfirmForm() {
   // Pre-fill expert confirmation form
   document.getElementById('expert-confirm-prefill-url').textContent = truncatedUrl;
   document.getElementById('expert-confirm-prefill-url').title = lastScanData.url;
-  document.getElementById('expert-confirm-prefill-score').textContent = `${confidencePct}%`;
-  document.getElementById('expert-confirm-prefill-text').textContent = truncatedText;
+  document.getElementById('expert-confirm-prefill-score').textContent = `${confidencePct}/100`;
+  renderReportEvidence('expert-confirm-prefill-text', truncatedText);
 
   // Reset form state
   document.getElementById('expert-confirm-suspect-handle').value = '';
   document.getElementById('expert-remediation-template').value = 'Investment Scam';
   document.getElementById('expert-remediation-plan').value = '';
+  document.getElementById('expert-threat-reason').value = '';
   expertConfirmSuccess.classList.add('hidden');
   showView(viewExpertConfirm);
 }
@@ -2195,6 +2408,13 @@ async function handleExpertConfirmSubmit() {
   const suspectHandle = document.getElementById('expert-confirm-suspect-handle').value.trim();
   const remediationTemplate = document.getElementById('expert-remediation-template').value;
   const remediationPlan = document.getElementById('expert-remediation-plan').value.trim();
+  const reasonField = document.getElementById('expert-threat-reason');
+  const verdictReason = reasonField.value.trim();
+  if (!verdictReason || !remediationPlan) {
+    alert('Enter an expert explanation and recommended actions.');
+    (verdictReason ? document.getElementById('expert-remediation-plan') : reasonField).focus();
+    return;
+  }
   const finalSuspect = suspectHandle ? suspectHandle : 'Unknown suspect';
 
   submitBtn.disabled = true;
@@ -2207,7 +2427,7 @@ async function handleExpertConfirmSubmit() {
   const expertNotes = `Manual Field Discovery. Remediation applied: ${remediationTemplate}. Analyst: "@${expertName}".`;
 
   // Build one payload per unique flagged text (or fall back to single report)
-  const _rawFlagged = Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
+  const _rawFlagged = !lastScanData.conversation && Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
   const _seenKeys = new Set();
   const _deduped = _rawFlagged.filter((r) => {
     const k = String(r.text || '').trim();
@@ -2220,13 +2440,14 @@ async function handleExpertConfirmSubmit() {
     ? _deduped.map((r) => ({
         action: 'EXPERT_CONFIRM_SCAM',
         data: {
-          text:                String(r.text || '').substring(0, 5000),
+          text:                String(r.text || ''),
           url:                 lastScanData.url,
           riskScore:           Number(r.score ?? 0) / 100,
           riskMessage:         lastScanData.message,
           sourceIdentifier:    finalSuspect,
           remediationTemplate: remediationTemplate,
           remediationPlan:     remediationPlan,
+          verdictReason,
           expertNotes:         expertNotes,
           userContext:         'Internal Expert Discovery',
           aiConfidence:        typeof r.ai_scan?.ai_confidence === 'number' ? r.ai_scan.ai_confidence : (lastScanData.ai_confidence || 0),
@@ -2237,13 +2458,14 @@ async function handleExpertConfirmSubmit() {
     : [{
         action: 'EXPERT_CONFIRM_SCAM',
         data: {
-          text:                lastScanData.text.substring(0, 5000),
+          text:                lastScanData.text,
           url:                 lastScanData.url,
           riskScore:           lastScanData.confidence,
           riskMessage:         lastScanData.message,
           sourceIdentifier:    finalSuspect,
           remediationTemplate: remediationTemplate,
           remediationPlan:     remediationPlan,
+          verdictReason,
           expertNotes:         expertNotes,
           userContext:         'Internal Expert Discovery',
           aiConfidence:        lastScanData.ai_confidence || 0,
@@ -2255,7 +2477,7 @@ async function handleExpertConfirmSubmit() {
   const formElements = viewExpertConfirm.querySelectorAll('.form-prefill-group, .form-prefill, .form-group, .btn-danger');
 
   try {
-    const responses = await Promise.all(payloads.map((p) => chrome.runtime.sendMessage(p)));
+    const responses = await Promise.all(payloads.map((p) => sendReportPayload(p)));
     const allOk = responses.every((r) => r?.success);
 
     if (allOk) {
@@ -2351,7 +2573,7 @@ function openExpertSafeForm() {
   const scoreEl = document.getElementById('expert-safe-prefill-score');
   const textEl = document.getElementById('expert-safe-prefill-text');
   if (urlEl) { urlEl.textContent = truncatedUrl; urlEl.title = lastScanData.url; }
-  if (scoreEl) scoreEl.textContent = `${confidencePct}%`;
+  if (scoreEl) scoreEl.textContent = `${confidencePct}/100`;
   if (textEl) textEl.textContent = truncatedText;
 
   const handleEl = document.getElementById('expert-safe-suspect-handle');
@@ -2387,7 +2609,7 @@ async function handleExpertSafeSubmit() {
   const expertName = expertEmail.split('@')[0];
   const expertNotes = `Verified Safe. Justification applied: ${safeTemplate}. Analyst: "@${expertName}".`;
 
-  const _rawFlagged = Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
+  const _rawFlagged = !lastScanData.conversation && Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
   const _seenKeys = new Set();
   const _deduped = _rawFlagged.filter((r) => {
     const k = String(r.text || '').trim();
@@ -2400,7 +2622,7 @@ async function handleExpertSafeSubmit() {
     ? _deduped.map((r) => ({
         action: 'EXPERT_VERIFY_SAFE',
         data: {
-          text:           String(r.text || '').substring(0, 5000),
+          text:           String(r.text || ''),
           url:            lastScanData.url,
           riskScore:      Number(r.score ?? 0) / 100,
           riskMessage:    lastScanData.message,
@@ -2416,7 +2638,7 @@ async function handleExpertSafeSubmit() {
     : [{
         action: 'EXPERT_VERIFY_SAFE',
         data: {
-          text:           lastScanData.text.substring(0, 5000),
+          text:           lastScanData.text,
           url:            lastScanData.url,
           riskScore:      lastScanData.confidence,
           riskMessage:    lastScanData.message,
@@ -2433,7 +2655,7 @@ async function handleExpertSafeSubmit() {
   const formElements = viewExpertSafe ? viewExpertSafe.querySelectorAll('.form-prefill-group, .form-prefill, .form-group, #btn-submit-expert-safe') : [];
 
   try {
-    const responses = await Promise.all(payloads.map((p) => chrome.runtime.sendMessage(p)));
+    const responses = await Promise.all(payloads.map((p) => sendReportPayload(p)));
     const allOk = responses.every((r) => r?.success);
 
     if (allOk) {
@@ -2463,7 +2685,7 @@ let _mvMode = 'bulk';
  * Opens the multi-verdict view and initialises state.
  */
 function openMultiVerdictView() {
-  const _rawFlagged = Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
+  const _rawFlagged = !lastScanData.conversation && Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
   const _seenKeys = new Set();
   _mvItems = _rawFlagged.filter((r) => {
     const k = String(r.text || '').trim();
@@ -2530,7 +2752,7 @@ function _mvRenderStep() {
   const scoreEl = document.getElementById('mv-text-score');
   if (scoreEl) {
     const s = typeof item.score === 'number' ? Math.round(item.score) : 0;
-    scoreEl.textContent = `Risk: ${s}%`;
+    scoreEl.textContent = `Risk: ${s}/100`;
   }
 
   const verdictBtns = document.getElementById('mv-verdict-buttons');
@@ -2555,6 +2777,7 @@ function _mvRenderStep() {
         if (safeInline) safeInline.classList.add('hidden');
         const tpl = document.getElementById('mv-remediation-template');
         const plan = document.getElementById('mv-remediation-plan');
+        document.getElementById('mv-threat-reason').value = choice.reason || '';
         if (tpl) tpl.value = choice.template || 'Investment Scam';
         if (plan) plan.value = choice.notes || '';
       } else if (choice.verdict === 'verify_safe') {
@@ -2598,6 +2821,7 @@ function _mvSaveChoice(verdict) {
   if (verdict === 'confirm_scam') {
     _mvChoices[_mvCursor].template = document.getElementById('mv-remediation-template')?.value || 'Investment Scam';
     _mvChoices[_mvCursor].notes = document.getElementById('mv-remediation-plan')?.value || '';
+    _mvChoices[_mvCursor].reason = document.getElementById('mv-threat-reason').value.trim();
   } else if (verdict === 'verify_safe') {
     _mvChoices[_mvCursor].template = document.getElementById('mv-safe-template')?.value || 'Legitimate Business';
     _mvChoices[_mvCursor].notes = document.getElementById('mv-safe-notes')?.value || '';
@@ -2622,7 +2846,7 @@ async function _mvSubmitAll() {
     const choice = _mvChoices[i];
     if (!choice.verdict) continue;
     const baseData = {
-      text:           String(item.text || '').substring(0, 5000),
+      text:           String(item.text || ''),
       url:            lastScanData.url,
       riskScore:      Number(item.score ?? 0) / 100,
       riskMessage:    lastScanData.message,
@@ -2634,7 +2858,7 @@ async function _mvSubmitAll() {
     if (choice.verdict === 'confirm_scam') {
       payloads.push({
         action: 'EXPERT_CONFIRM_SCAM',
-        data: { ...baseData, remediationTemplate: choice.template, remediationPlan: choice.notes,
+        data: { ...baseData, verdictReason: choice.reason, remediationTemplate: choice.template, remediationPlan: choice.notes,
           expertNotes: `Multi-verdict: Confirm Scam. Template: ${choice.template}. Analyst: "@${expertName}".` }
       });
     } else if (choice.verdict === 'verify_safe') {
@@ -2658,7 +2882,7 @@ async function _mvSubmitAll() {
   }
 
   try {
-    const responses = await Promise.all(payloads.map((p) => chrome.runtime.sendMessage(p)));
+    const responses = await Promise.all(payloads.map((p) => sendReportPayload(p)));
     const allOk = responses.every((r) => r?.success);
     if (allOk) {
       const mvSuccess = document.getElementById('mv-success');
@@ -2713,8 +2937,8 @@ function openInvestigateForm() {
   // Pre-fill investigation form
   document.getElementById('investigate-prefill-url').textContent = truncatedUrl;
   document.getElementById('investigate-prefill-url').title = lastScanData.url;
-  document.getElementById('investigate-prefill-score').textContent = `${confidencePct}%`;
-  document.getElementById('investigate-prefill-text').textContent = truncatedText;
+  document.getElementById('investigate-prefill-score').textContent = `${confidencePct}/100`;
+  renderReportEvidence('investigate-prefill-text', truncatedText);
 
   // Reset form state
   document.getElementById('investigate-suspect-handle').value = '';
@@ -2742,7 +2966,7 @@ async function handleInvestigateSubmit() {
   submitBtn.textContent = 'Starting Investigation…';
 
   // Build one payload per unique flagged text (or fall back to single report)
-  const _rawFlagged = Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
+  const _rawFlagged = !lastScanData.conversation && Array.isArray(lastScanData.flaggedResults) ? lastScanData.flaggedResults : [];
   const _seenKeys = new Set();
   const _deduped = _rawFlagged.filter((r) => {
     const k = String(r.text || '').trim();
@@ -2755,7 +2979,7 @@ async function handleInvestigateSubmit() {
     ? _deduped.map((r) => ({
         action: 'EXPERT_INVESTIGATE',
         data: {
-          text:               String(r.text || '').substring(0, 5000),
+          text:               String(r.text || ''),
           url:                lastScanData.url,
           riskScore:          Number(r.score ?? 0) / 100,
           riskMessage:        lastScanData.message,
@@ -2770,7 +2994,7 @@ async function handleInvestigateSubmit() {
     : [{
         action: 'EXPERT_INVESTIGATE',
         data: {
-          text:               lastScanData.text.substring(0, 5000),
+          text:               lastScanData.text,
           url:                lastScanData.url,
           riskScore:          lastScanData.confidence,
           riskMessage:        lastScanData.message,
@@ -2784,7 +3008,7 @@ async function handleInvestigateSubmit() {
       }];
 
   try {
-    const responses = await Promise.all(payloads.map((p) => chrome.runtime.sendMessage(p)));
+    const responses = await Promise.all(payloads.map((p) => sendReportPayload(p)));
     const allOk = responses.every((r) => r?.success);
 
     if (allOk) {
@@ -2845,8 +3069,6 @@ async function checkNotificationBadge() {
       const filtered = _filterNotificationsByRole(all);
       const unread = filtered.filter(n => !n.isRead).length;
       _updateBadgeCount(unread);
-    } else {
-      _updateBadgeCount(0);
     }
   } catch (err) {
     console.log('[SuriinAI] Notification check skipped:', err.message);
@@ -2868,33 +3090,32 @@ function _updateBadgeCount(count) {
 }
 
 /**
- * Filters notifications by current user role:
- * - expert/admin: only 'new_report' type
- * - user: everything except 'new_report'
+ * Accept the inbox already authorized and role-scoped by the backend.
  * @param {Array} notifications
  * @returns {Array}
  */
 function _filterNotificationsByRole(notifications) {
   if (!Array.isArray(notifications)) return [];
-  if (isExpertRole()) {
-    return notifications.filter(n => n.type === 'new_report');
-  }
-  return notifications.filter(n => n.type !== 'new_report');
+  // The authenticated backend selects the recipient's inbox, including all event types.
+  return notifications;
 }
 
 /**
- * Loads, role-filters, caps at 5, and renders notifications in the panel.
+ * Loads and renders the recipient's inbox, including older unread notices.
  */
 async function loadNotifications() {
   try {
     const response = await chrome.runtime.sendMessage({ action: 'CHECK_NOTIFICATIONS' });
-    const raw = response?.notifications || [];
+    if (!response?.success) throw new Error(response?.error || 'Notifications unavailable');
+    const raw = response.notifications || [];
 
-    // Role filter + cap at 5 most recent
-    const filtered = _filterNotificationsByRole(raw).slice(0, 5);
+    // Keep every returned notice available to read and acknowledge.
+    const filtered = _filterNotificationsByRole(raw);
     _cachedNotifications = filtered;
 
     notifList.innerHTML = '';
+    document.getElementById('notif-feedback')?.remove();
+    _updateBadgeCount(filtered.filter(n => !n.isRead).length);
 
     if (filtered.length === 0) {
       notifEmpty.style.display = 'flex';
@@ -2951,7 +3172,7 @@ async function loadNotifications() {
         }
         if (rid) {
           const dashPath = getDashboardPathForRole(userRole);
-          chrome.tabs.create({ url: `${WEB_APP_URL}${dashPath}?report_id=${rid}` });
+          chrome.tabs.create({ url: `${WEB_APP_URL}${dashPath}?${userRole === 'admin' ? 'case' : 'report_id'}=${encodeURIComponent(rid)}` });
         }
       });
 
@@ -2960,73 +3181,44 @@ async function loadNotifications() {
 
   } catch (err) {
     console.log('[SuriinAI] Notification load error:', err.message);
-    notifEmpty.style.display = 'flex';
+    notifEmpty.style.display = 'none';
+    notificationError('Notifications unavailable. Go back and reopen to retry.');
     if (btnMarkAllNotif) btnMarkAllNotif.classList.add('hidden');
   }
 }
 
 /**
  * Marks a single notification as read: updates DOM optimistically,
- * fires Firestore write via background, refreshes badge.
+ * fires PostgreSQL write via background, refreshes badge.
  */
-async function _markOneRead(itemEl, notif) {
-  // Optimistic DOM update
-  itemEl.classList.add('is-read');
-  const dot = itemEl.querySelector('.notif-item-dot');
-  if (dot) dot.remove();
-  notif.isRead = true;
-
-  // Refresh badge immediately
-  const unread = _cachedNotifications.filter(n => !n.isRead).length;
-  _updateBadgeCount(unread);
-  if (btnMarkAllNotif) btnMarkAllNotif.classList.toggle('hidden', unread === 0);
-
-  // Write to Firestore via background
-  if (notif.id) {
-    try {
-      await chrome.runtime.sendMessage({
-        action: 'MARK_NOTIFICATION_READ',
-        notificationId: notif.id
-      });
-    } catch (err) {
-      console.log('[SuriinAI] Mark read failed:', err.message);
-    }
-  }
+function notificationError(message) {
+  let feedback = document.getElementById('notif-feedback');
+  if (!feedback) { feedback = document.createElement('p'); feedback.id = 'notif-feedback'; feedback.setAttribute('role', 'status'); notifList.before(feedback); }
+  feedback.textContent = message;
 }
-
-/**
- * Marks all unread notifications as read.
- */
+async function _markOneRead(itemEl, notif) {
+  if (!notif.id || notif.isRead) return;
+  const button = itemEl.querySelector('.notif-item__mark-read');
+  if (button) button.disabled = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ action: 'MARK_NOTIFICATION_READ', notificationId: notif.id });
+    if (!response?.success) throw new Error(response?.error || 'Update failed');
+    notif.isRead = true; itemEl.classList.add('is-read');
+    itemEl.querySelector('.notif-item-dot')?.remove();
+    if (button) button.style.display = 'none';
+    _updateBadgeCount(_cachedNotifications.filter(n => !n.isRead).length);
+    btnMarkAllNotif?.classList.toggle('hidden', !_cachedNotifications.some(n => !n.isRead));
+  } catch (_) { notificationError('Could not mark as read. Please retry.'); }
+  finally { if (button) button.disabled = false; }
+}
 async function handleMarkAllNotificationsRead() {
-  const unread = _cachedNotifications.filter(n => !n.isRead);
-  if (unread.length === 0) return;
-
-  // Optimistic DOM update — mark every item as read
-  unread.forEach(notif => {
-    notif.isRead = true;
-    const el = notifList.querySelector(`[data-notif-id="${notif.id}"]`);
-    if (el) {
-      el.classList.add('is-read');
-      const dot = el.querySelector('.notif-item-dot');
-      if (dot) dot.remove();
-    }
-  });
-
-  _updateBadgeCount(0);
-  if (btnMarkAllNotif) btnMarkAllNotif.classList.add('hidden');
-
-  // Write all to Firestore via background
-  const ids = unread.map(n => n.id).filter(Boolean);
-  if (ids.length) {
-    try {
-      await chrome.runtime.sendMessage({
-        action: 'MARK_ALL_NOTIFICATIONS_READ',
-        notificationIds: ids
-      });
-    } catch (err) {
-      console.log('[SuriinAI] Mark all read failed:', err.message);
-    }
-  }
+  if (btnMarkAllNotif) btnMarkAllNotif.disabled = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ action: 'MARK_ALL_NOTIFICATIONS_READ' });
+    if (!response?.success) throw new Error(response?.error || 'Update failed');
+    await loadNotifications();
+  } catch (_) { notificationError('Could not mark all as read. Please retry.'); }
+  finally { if (btnMarkAllNotif) btnMarkAllNotif.disabled = false; }
 }
 
 function formatTimeAgo(isoString) {
@@ -3080,6 +3272,9 @@ function applyAuthStateToUI(authenticated) {
 
   } else {
     // — Guest Mode —
+    _cachedNotifications = [];
+    _updateBadgeCount(0);
+    if (notifList) notifList.innerHTML = '';
     if (guestModeBanner) guestModeBanner.classList.remove('hidden');
 
     // Lock expert/report buttons
@@ -3150,7 +3345,7 @@ async function handleConsentAgree() {
   await chromeStorageSet({ [STORAGE_KEY_SCAN_MODE]: 'auto' });
   syncRadioUI('auto');
   applyModeToUI('auto');
-  chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' });
+  chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' }).catch(console.warn);
 
   console.log('[SuriinAI] Auto-Scan consent granted, mode activated.');
 }
@@ -3228,4 +3423,171 @@ function chromeStorageLocalSet(items) {
       else resolve();
     });
   });
+}
+
+// ── SURIIN INLINE SUCCESS BROADCAST HELPER ──
+
+function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16);
+}
+
+function makeReportedKey(url, text) {
+  let host = 'facebook.com';
+  try {
+    if (url) host = new URL(url).hostname;
+  } catch {}
+  host = host.replace(/^www\./i, '').toLowerCase();
+  if (host.includes('facebook.com') || host.includes('messenger.com')) {
+    host = 'facebook.com';
+  }
+  const t = String(text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return `${host}|rp|${fnv1a(t)}`;
+}
+
+window.addEventListener('message', (ev) => {
+  const d = ev?.data;
+  if (d && d.type === 'SURIIN_INLINE_SUCCESS_EXTERNAL') {
+    showInlineSuccessView(d.successType);
+  }
+});
+
+
+// Shared by user reports and all three expert verdict actions.
+function withConversationReport(payload) {
+  const flagged = !lastScanData?.conversation && lastScanData?.flaggedResults || [];
+  const source = flagged.length ? flagged.find(r => r.text === (payload.data?.text || payload.data?.evidence)) : lastScanData;
+  payload = {...payload, data:{...payload.data, scanSnapshot:SuriinPrivacy.cleanTree(SuriinPrivacy.scanSnapshot(source))}};
+  if (payload.data.items) payload.data.items = payload.data.items.map(item => ({...item,
+    scanSnapshot:SuriinPrivacy.cleanTree(SuriinPrivacy.scanSnapshot(flagged.find(r => String(r.text || '') === item.text)))}));
+  if (!lastScanData?.conversation) return payload;
+  const summary = getResultSummary(lastScanData);
+  const conversation = SuriinPrivacy.reportConversation({...lastScanData.conversation, summary:summary.reason,
+    suspected_category:lastScanData.scam_type || lastScanData.nlp_analysis?.scam_type || 'Unspecified'});
+  return {...payload, data:SuriinPrivacy.cleanTree({...payload.data, text:summary.reason, evidence:summary.reason,
+    sourceIdentifier:'Anonymous participant', url:SuriinPrivacy.origin(lastScanData.url), conversation})};
+}
+
+async function sendReportPayload(payload) {
+  const anonymous = withConversationReport(payload);
+  if (!lastScanData?.conversation) return chrome.runtime.sendMessage(anonymous);
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  const response = tab && await chrome.tabs.sendMessage(tab.id, {action:'REDACT_CONVERSATION_REPORT',
+    scanToken:lastScanData.conversation.scan_token, payload:anonymous});
+  if (!response?.success) throw new Error('Please rescan this chat before reporting.');
+  response.payload.data.reportKeys = lastScanData.conversation.report_keys;
+  return chrome.runtime.sendMessage(response.payload);
+}
+
+async function clearLegacyConversationCaches() {
+  const stored = await chrome.storage.local.get(null);
+  const keys = Object.keys(stored).filter(key => key.startsWith('suriin_last_scan_tab_') || key === 'suriin_last_scan' || key.startsWith('suriin_scan_result_'));
+  if (keys.length) await chrome.storage.local.remove(keys);
+}
+
+function conversationCoverage(c) {
+  let text = c.failed ? `Checked ${c.analyzed} of ${c.submitted} messages. Try again for the rest.`
+    : `Checked ${c.analyzed} received message${c.analyzed === 1 ? '' : 's'}.`;
+  if (c.history_used === true && c.context_count > 0) text = `Checked this message with ${c.context_count} earlier message${c.context_count === 1 ? '' : 's'} for context.`;
+  else text += ' Older messages weren’t included.';
+  if (c.text_omitted) text += ' Some text couldn’t be checked.';
+  if (c.context_used === true) text += ' Your replies were used for context.';
+  return text;
+}
+
+function conversationFindings(item) {
+  const labels = {advance_fee:'Payment required to claim a prize.', credential_request:'Asks for your verification code.',
+    urgency:'Pressures you to act quickly.', scarcity:'Claims the offer is running out.', secrecy:'Asks you to keep the request secret.',
+    guaranteed_return:'Promises guaranteed returns.', fear_threat:'Threatens a consequence if you do not act.',
+    authority_claim:'Claims to represent an authority.', social_proof:'Uses other people’s supposed success as persuasion.',
+    emotional_pressure:'Uses emotional pressure.', registry:'Matches a registry entry.'};
+  const distinct = new Map();
+  for (const support of item.support || []) {
+    const key = support.name || support.technique || support.source;
+    if (!labels[key]) continue;
+    const quote = String(support.text || '').trim().replace(/\s+/g,' ');
+    if (!distinct.has(key) || quote.length < distinct.get(key).quote.length) distinct.set(key,{reason:labels[key],quote});
+  }
+  return [...distinct.values()].map(f => ({...f, quote:f.quote.length > 65 ? f.quote.slice(0,62).trimEnd()+'…' : f.quote}));
+}
+
+function renderConversationReview(result) {
+  document.getElementById('conversation-review')?.remove();
+  
+  const conversation = result.conversation;
+
+  if (!conversation) return;
+  const label = document.querySelector('.scanned-text-label');
+  if (label) label.textContent = 'Conversation summary';
+  const panel = document.createElement('section'); panel.id = 'conversation-review';
+  const coverage = document.createElement('p'); coverage.className='conversation-coverage';
+  coverage.textContent = conversationCoverage(conversation.coverage);
+
+  const details = document.createElement('details');
+  const heading = document.createElement('summary');
+  heading.textContent = isInlineEmbed && conversation.target_message_id && conversation.evidence_items.length === 1
+    ? 'View full message' : `Supporting messages (${conversation.evidence_items.length})`;
+  details.appendChild(heading);
+  if (!conversation.evidence_items.length) {
+    const empty = document.createElement('p'); empty.textContent = 'No supporting message could be reliably identified.'; details.appendChild(empty);
+  }
+  for (const item of conversation.evidence_items) {
+    const card = document.createElement('article'); card.className='conversation-evidence-card';
+    const title = document.createElement('h3');
+    const participant = SuriinPrivacy.participantLabel(item.participant_number);
+    title.textContent = `${conversation.is_group ? 'Participant '+participant+' · ' : ''}Message ${item.message_number}`;
+    const preview = document.createElement('button'); preview.type='button'; preview.className='conversation-preview';
+    preview.setAttribute('aria-expanded','false');
+    const quote = document.createElement('span'); quote.className='conversation-message'; quote.textContent = `“${item.text}”`;
+    const chevron = document.createElement('span'); chevron.className='conversation-chevron'; chevron.textContent='⌄'; chevron.setAttribute('aria-hidden','true');
+    preview.appendChild(quote); preview.appendChild(chevron);
+    const reasons = document.createElement('p'); reasons.className='conversation-reason';
+    const findings = conversationFindings(item);
+    reasons.textContent = 'Why flagged: ' + (findings.map(f=>f.reason).join(' ') || 'A scan check raised a concern.');
+    const expand = document.createElement('button'); expand.type='button'; expand.textContent='Read more ▾'; expand.setAttribute('aria-expanded','false');
+    reasons.hidden = true;
+    const toggle = () => {
+      const scroller = card.closest('.result-scroll, .view'); const scrollTop = scroller?.scrollTop;
+      const open = preview.getAttribute('aria-expanded') !== 'true';
+      preview.setAttribute('aria-expanded', String(open)); card.classList.toggle('message-expanded',open);
+      chevron.textContent=open?'⌃':'⌄';
+      reasons.hidden = !open; expand.textContent=open?'Read less ▴':'Read more ▾'; expand.setAttribute('aria-expanded',String(open));
+      if (scroller) scroller.scrollTop = scrollTop;
+    };
+    preview.addEventListener('click',toggle); expand.addEventListener('click',toggle);
+    const highlight = document.createElement('button'); highlight.type='button'; highlight.textContent='Show in chat';
+    const isClickedTarget = isInlineEmbed && item.message_id === conversation.target_message_id;
+    if (isClickedTarget) {
+      highlight.textContent = 'Locate message'; highlight.hidden = true;
+      highlight.dataset.targetLocate = 'true';
+    }
+    highlight.addEventListener('click',async () => {
+      // Save before scrolling: Chrome may dismiss its toolbar popup when focus returns to the chat.
+      const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+      if (!tab) return;
+      await chrome.storage.session.set({[`suriin_last_scan_tab_${tab.id}`]:{...lastScanData,_scanMode:'manual'}});
+      try {
+        const response = await chrome.tabs.sendMessage(tab.id,{action:'HIGHLIGHT_CONVERSATION_EVIDENCE',localRef:item.local_ref,scanToken:conversation.scan_token});
+        if (!response?.highlighted) highlight.textContent='Rescan to locate message';
+        else if (isInlineEmbed) requestInlineModalClose();
+        else window.close();
+      } catch { highlight.textContent='Rescan to locate message'; }
+    });
+    const actions=document.createElement('div'); actions.className='conversation-evidence-actions'; actions.appendChild(expand); actions.appendChild(highlight);
+    card.appendChild(title); card.appendChild(preview); card.appendChild(reasons); card.appendChild(actions);
+    details.appendChild(card);
+  }
+  panel.appendChild(details); panel.appendChild(coverage);
+  document.getElementById('conversation-evidence-slot').appendChild(panel);
+
+}
+
+function reportedScanText() {
+  if (!lastScanData.conversation) return lastScanData.rawText || lastScanData.text;
+  return JSON.stringify([lastScanData.conversation.scan_token,
+    lastScanData.conversation.messages.map(r => [r.message_id, r.sender_id, r.text])]);
 }

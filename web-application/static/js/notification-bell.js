@@ -1,153 +1,95 @@
-/**
- * notification-bell.js — Shared notification bell setup for all pages
- * Initializes the notification dropdown on pages with the notification bell
- */
-
+/* Shared authenticated inbox. Polling also reconciles read state across clients. */
+(() => {
 'use strict';
+let allNotifications = [], showAllNotifications = false;
+let generation = 0, timer = null, controller = null, activeUser = null, refreshing = false;
 
-console.log('[SuriinAI NotificationBell] Script loaded');
-
-let notificationUnsubscribe = null;
-let allNotifications = [];
-
-// ── Listen for auth-ready event from auth.js ──────────────────────────────────
-window.addEventListener('suriin:auth-ready', (e) => {
-  console.log('[SuriinAI NotificationBell] Received suriin:auth-ready event');
-  const { user } = e.detail;
-  if (!user) {
-    console.error('[SuriinAI NotificationBell] No user in event detail');
-    return;
-  }
-
-  const db = window.__suriinFirestore;
-  if (!db) {
-    console.warn('[SuriinAI NotificationBell] Firestore not available.');
-    return;
-  }
-
-  console.log('[SuriinAI NotificationBell] Starting setup for user:', user.uid);
-  setupNotificationBell(user, db);
-  console.log('[SuriinAI NotificationBell] Setup complete');
-});
-
-// ── If auth already completed before this script loaded, initialize now ────────
-if (window.__suriinAuthReady && window.__suriinAuthData) {
-  console.log('[SuriinAI NotificationBell] Auth already ready, initializing immediately');
-  const { user } = window.__suriinAuthData;
-  const db = window.__suriinFirestore;
-  
-  if (user && db) {
-    setTimeout(() => {
-      console.log('[SuriinAI NotificationBell] Starting setup for user:', user.uid);
-      setupNotificationBell(user, db);
-      console.log('[SuriinAI NotificationBell] Setup complete');
-    }, 0);
-  }
+async function notificationRequest(path, body) {
+  const token = await window.__suriinGetIdToken();
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15000)
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Notifications unavailable');
+  return data;
 }
-
-function setupNotificationBell(user, db) {
-  const bellBtn = document.getElementById('notification-bell-btn');
+function notificationFeedback(message) {
+  let status = document.getElementById('notification-feedback');
+  if (!status) {
+    status = document.createElement('p'); status.id = 'notification-feedback';
+    status.setAttribute('role', 'status'); status.style.padding = '12px';
+    document.getElementById('notification-dropdown')?.append(status);
+  }
+  status.textContent = message; status.hidden = !message;
+}
+async function refreshNotifications() {
+  if (!activeUser || refreshing) return;
+  const version = generation; refreshing = true;
+  try {
+    const data = await notificationRequest('/api/notifications');
+    if (version !== generation) return;
+    allNotifications = data.notifications || [];
+    updateNotificationBadge(); renderNotificationDropdown(); notificationFeedback('');
+  } catch (_) {
+    if (version === generation) {
+      if (!allNotifications.length) document.getElementById('notification-empty').style.display = 'none';
+      notificationFeedback('Notifications could not refresh. Reopen this menu to retry.');
+    }
+  } finally { if (version === generation) refreshing = false; }
+}
+async function acknowledgeNotification(notification) {
+  const version = ++generation;
+  refreshing = false; // Invalidate an older poll that could restore unread state.
+  await notificationRequest('/api/notifications/mark-read', { notification_id: notification.id });
+  if (version !== generation) return;
+  notification.isRead = true;
+  updateNotificationBadge(); renderNotificationDropdown(); notificationFeedback('');
+}
+function setupNotificationBell(user) {
+  generation++; controller?.abort(); clearInterval(timer); refreshing = false;
+  activeUser = user?.id || null; allNotifications = []; showAllNotifications = false;
+  updateNotificationBadge(); renderNotificationDropdown();
+  const bell = document.getElementById('notification-bell-btn');
   const dropdown = document.getElementById('notification-dropdown');
-  const markAllBtn = document.getElementById('mark-all-read-btn');
-
-  if (!bellBtn || !dropdown) {
-    console.warn('[SuriinAI NotificationBell] Notification bell elements not found.');
-    return;
-  }
-
-  // ── Toggle dropdown on bell click ──────────────────────────────────────────
-  bellBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const isVisible = dropdown.style.display !== 'none';
-    // Close avatar dropdown if open (mutual exclusion)
-    if (!isVisible) {
-      const avatarDropdown = document.getElementById('avatar-dropdown');
-      const avatarEl       = document.getElementById('user-avatar');
-      if (avatarDropdown) avatarDropdown.style.display = 'none';
-      if (avatarEl)       avatarEl.setAttribute('aria-expanded', 'false');
+  if (!bell || !dropdown) return;
+  dropdown.style.display = 'none'; bell.setAttribute('aria-expanded', 'false');
+  if (!activeUser) return;
+  controller = new AbortController(); const options = { signal: controller.signal };
+  bell.addEventListener('click', event => {
+    event.stopPropagation(); const open = dropdown.style.display === 'none';
+    dropdown.style.display = open ? 'flex' : 'none'; bell.setAttribute('aria-expanded', String(open));
+    if (open) {
+      const avatar = document.getElementById('avatar-dropdown'); if (avatar) avatar.style.display = 'none';
+      document.getElementById('user-avatar')?.setAttribute('aria-expanded', 'false');
+      refreshNotifications();
     }
-    dropdown.style.display = isVisible ? 'none' : 'flex';
-  });
-
-  // ── Close dropdown on outside click ────────────────────────────────────────
-  document.addEventListener('click', (e) => {
-    const container = document.getElementById('notification-bell-container');
-    if (container && !container.contains(e.target)) {
-      dropdown.style.display = 'none';
+  }, options);
+  document.addEventListener('click', event => {
+    if (!document.getElementById('notification-bell-container')?.contains(event.target)) {
+      dropdown.style.display = 'none'; bell.setAttribute('aria-expanded', 'false');
     }
-  });
-
-  // ── Mark all as read ──────────────────────────────────────────────────────
-  if (markAllBtn) {
-    markAllBtn.addEventListener('click', async (e) => {
-      e.preventDefault();
-      const unread = allNotifications.filter(n => !n.isRead);
-      if (unread.length === 0) return;
-
-      const role = window.__suriinAuthData?.role || 'user';
-      const collectionName = (role === 'admin' || role === 'expert') ? 'staff_notifications' : 'user_notifications';
-
-      try {
-        for (const notification of unread) {
-          await db.collection(collectionName).doc(notification.id).update({
-            isRead: true
-          });
-        }
-        console.log('[SuriinAI NotificationBell] All notifications marked as read');
-      } catch (err) {
-        console.error('[SuriinAI NotificationBell] Error marking notifications as read:', err);
-      }
-    });
-  }
-
-  // ── Set up real-time listener based on role ───────────────────────────────
-  const role = window.__suriinAuthData?.role || 'user';
-  let notificationsQuery;
-
-  if (role === 'admin') {
-    // Admins query staff_notifications targeting admins
-    notificationsQuery = db.collection('staff_notifications')
-      .where('targetRole', '==', 'admin')
-      .orderBy('created_at', 'desc');
-    console.log('[SuriinAI NotificationBell] Admin mode: querying staff_notifications for admins');
-  } else if (role === 'expert') {
-    // Experts query staff_notifications targeting experts
-    notificationsQuery = db.collection('staff_notifications')
-      .where('targetRole', '==', 'expert')
-      .orderBy('created_at', 'desc');
-    console.log('[SuriinAI NotificationBell] Expert mode: querying staff_notifications for experts');
-  } else {
-    // Regular users query user_notifications for their user_id
-    notificationsQuery = db.collection('user_notifications')
-      .where('user_id', '==', user.uid)
-      .orderBy('created_at', 'desc');
-    console.log('[SuriinAI NotificationBell] User mode: querying user_notifications for user:', user.uid);
-  }
-  
-  notificationUnsubscribe = notificationsQuery
-    .onSnapshot(
-      (snapshot) => {
-        allNotifications = [];
-
-        snapshot.forEach((doc) => {
-          allNotifications.push({ id: doc.id, ...doc.data() });
-        });
-
-        updateNotificationBadge();
-        renderNotificationDropdown();
-
-        console.log('[SuriinAI NotificationBell] Notifications updated:', allNotifications.length);
-      },
-      (error) => {
-        if (error && error.code === 'permission-denied') {
-          const container = document.getElementById('notification-bell-container');
-          if (container) container.style.display = 'none';
-        } else {
-          console.warn('[SuriinAI NotificationBell] Notification listener error:', error);
-        }
-      }
-    );
+  }, options);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && dropdown.style.display !== 'none') {
+      dropdown.style.display = 'none'; bell.setAttribute('aria-expanded', 'false'); bell.focus();
+    }
+  }, options);
+  document.getElementById('mark-all-read-btn')?.addEventListener('click', async event => {
+    const version = ++generation; refreshing = false;
+    const button = event.currentTarget; button.disabled = true;
+    try { await notificationRequest('/api/notifications/mark-read', { all: true }); if (version === generation) await refreshNotifications(); }
+    catch (_) { notificationFeedback('Could not mark all as read. Please retry.'); }
+    finally { button.disabled = false; }
+  }, options);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotifications(); }, options);
+  timer = setInterval(() => { if (!document.hidden) refreshNotifications(); }, 30000);
+  refreshNotifications();
 }
+window.addEventListener('suriin:auth-ready', event => setupNotificationBell(event.detail?.user));
+window.addEventListener('suriin:signed-out', () => setupNotificationBell(null));
+if (window.__suriinAuthReady) setupNotificationBell(window.__suriinAuthData?.user);
 
 function updateNotificationBadge() {
   const badge = document.getElementById('notification-badge');
@@ -164,7 +106,7 @@ function updateNotificationBadge() {
   }
 }
 
-let showAllNotifications = false;
+
 
 function renderNotificationDropdown() {
   const list = document.getElementById('notification-list');
@@ -198,6 +140,9 @@ function renderNotificationDropdown() {
     const notifEl = document.createElement('div');
     notifEl.className = `notification-item ${notification.isRead ? 'is-read' : ''}`;
     notifEl.dataset.notificationId = notification.id;
+    notifEl.tabIndex = 0;
+    notifEl.setAttribute('role', 'link');
+    notifEl.addEventListener('keydown', event => { if (event.target === notifEl && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); notifEl.click(); } });
 
     const message = notification.message || 'Notification';
     const timestamp = formatRelativeTime(notification.created_at);
@@ -216,18 +161,15 @@ function renderNotificationDropdown() {
     // Click on individual mark as read button
     const markReadBtn = notifEl.querySelector('.notification-item__mark-read');
     if (markReadBtn) {
+      markReadBtn.hidden = !!notification.isRead;
+      if (notification.isRead) markReadBtn.style.display = 'none';
       markReadBtn.addEventListener('click', async (e) => {
         e.stopPropagation(); // Prevent modal from opening
         if (notification.isRead) return;
         try {
-          const role = window.__suriinAuthData?.role || 'user';
-          const collectionName = (role === 'admin' || role === 'expert') ? 'staff_notifications' : 'user_notifications';
-          await window.__suriinFirestore
-            .collection(collectionName)
-            .doc(notification.id)
-            .update({ isRead: true });
+          await acknowledgeNotification(notification);
         } catch (err) {
-          console.error('[SuriinAI NotificationBell] Error marking notification as read:', err);
+          notificationFeedback('Could not mark this notification as read. Please retry.');
         }
       });
     }
@@ -236,33 +178,23 @@ function renderNotificationDropdown() {
     notifEl.addEventListener('click', async () => {
       if (!notification.isRead) {
         try {
-          const role = window.__suriinAuthData?.role || 'user';
-          const collectionName = (role === 'admin' || role === 'expert') ? 'staff_notifications' : 'user_notifications';
-          await window.__suriinFirestore
-            .collection(collectionName)
-            .doc(notification.id)
-            .update({ isRead: true });
+          await acknowledgeNotification(notification);
         } catch (err) {
-          console.error('[SuriinAI NotificationBell] Error marking notification as read:', err);
+          notificationFeedback('Could not mark this notification as read. Please retry.');
         }
       }
       
       const dropdown = document.getElementById('notification-dropdown');
       if (dropdown) dropdown.style.display = 'none';
+      document.getElementById('notification-bell-btn')?.setAttribute('aria-expanded', 'false');
 
       const rid = notification.reportId || notification.report_id;
       if (!rid) return;
       
-      if (typeof openReviewModal === 'function') {
-        await openReviewModal(rid);
-      } else if (typeof openReportModal === 'function') {
-        openReportModal(rid);
-      } else {
-        // Fallback if the user is not on a page with the modal
-        const role = window.__suriinAuthData?.role || 'user';
-        const dash = role === 'expert' ? '/expert-dashboard' : '/user-dashboard';
-        window.location.href = `${dash}?report_id=${rid}`;
-      }
+      const role = window.__suriinAuthData?.role || 'user';
+      const dash = role === 'admin' ? '/admin-dashboard' : role === 'expert' ? '/expert-dashboard' : '/user-dashboard';
+      const key = role === 'admin' ? 'case' : 'report_id';
+      window.location.href = `${dash}?${key}=${encodeURIComponent(rid)}`;
     });
 
     list.appendChild(notifEl);
@@ -279,7 +211,8 @@ function renderNotificationDropdown() {
     `;
     
     const toggleBtn = footerEl.querySelector('.notification-footer__toggle');
-    toggleBtn.addEventListener('click', () => {
+    toggleBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
       showAllNotifications = !showAllNotifications;
       renderNotificationDropdown();
     });
@@ -288,12 +221,13 @@ function renderNotificationDropdown() {
   }
 }
 
-function formatRelativeTime(firestoreTimestamp) {
-  if (!firestoreTimestamp) return 'Unknown time';
+function formatRelativeTime(postgresTimestamp) {
+  if (!postgresTimestamp) return 'Unknown time';
 
   try {
     const now = new Date();
-    const notifDate = firestoreTimestamp.toDate ? firestoreTimestamp.toDate() : new Date(firestoreTimestamp);
+    const notifDate = postgresTimestamp.toDate ? postgresTimestamp.toDate() : new Date(postgresTimestamp);
+    if (!Number.isFinite(notifDate.getTime())) return 'Unknown time';
     const diffMs = now - notifDate;
     const diffMins = Math.floor(diffMs / (1000 * 60));
 
@@ -321,3 +255,5 @@ function escapeHtml(input) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
+
+})();

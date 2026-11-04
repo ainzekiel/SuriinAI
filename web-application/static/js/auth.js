@@ -2,9 +2,9 @@
  * auth.js — Suriin AI Authentication & Session Management
  * ═══════════════════════════════════════════════════════════════════════════
  * Handles:
- *   1. Firebase Client SDK initialization
+ *   1. Supabase Client SDK initialization
  *   2. Email/password sign-in on the login page
- *   3. Auth state persistence (onAuthStateChanged)
+ *   3. Auth state persistence (Supabase auth observer)
  *   4. Role-based redirection (admin / expert / user)
  *   5. Auth guard on dashboard pages (redirect to login if unauthenticated)
  *   6. Logout functionality
@@ -13,50 +13,40 @@
 
 'use strict';
 
-// ── Firebase Configuration ────────────────────────────────────────────────────
-// TODO: Replace these placeholder values with your actual Firebase project config.
-// Find them in: Firebase Console → Project Settings → General → Your Apps → Web App
-const FIREBASE_CONFIG = {
-  apiKey:            "AIzaSyAGcX1Q5Qkl3NQe_ccSVJTnvvcBZTTAti0",
-  authDomain:        "suriinai.firebaseapp.com",
-  projectId:         "suriinai",
-  storageBucket:     "suriinai.firebasestorage.app",
-  messagingSenderId: "269389508779",
-  appId:             "1:269389508779:web:44b0c4b3e2745ba93887ee",
-  measurementId:     "G-GCHEM2RM67" // Optional: if GA enabled
-};
+// Supabase is initialized once by the shared browser runtime.
+const authInstance = window.suriinSession;
+const dbInstance = window.__suriinRecords;
+const GOOGLE_AGREEMENT_KEY = 'suriin_pending_google_agreement';
+const PRIVACY_VERSION = '2026-11-01';
+const TERMS_VERSION = '2026-11-01';
+window.__suriinAuth = null;
 
-// ── Initialize Firebase ───────────────────────────────────────────────────────
-let authInstance, dbInstance;
+function showAuthInitializationError() {
+  const message = window.__suriinRuntimeError ||
+    'Authentication could not start. Reload the page. If this continues, rebuild the browser runtime and check the Supabase public configuration.';
+  console.error('[SuriinAI Auth]', message);
+  document.getElementById('loading-overlay')?.classList.add('hidden');
+  const wrapper = document.getElementById('login-wrapper');
+  if (wrapper) wrapper.style.display = '';
+  showLoginError(message);
+  if (!wrapper) {
+    const error = document.createElement('p');
+    error.setAttribute('role', 'alert');
+    error.textContent = message;
+    document.body.prepend(error);
+  }
+}
 
-try {
-  firebase.initializeApp(FIREBASE_CONFIG);
-  authInstance = firebase.auth();
-  dbInstance = firebase.firestore();
-  
-  // Expose Firebase instances immediately for dashboard pages (before auth callbacks fire)
-  window.__suriinAuth = null;
-  window.__suriinFirestore = dbInstance;
-  window.__suriinStorage = (firebase.storage && typeof firebase.storage === 'function') ? firebase.storage() : null;
-  window.__suriinAuthReady = false;  // Flag to track if auth completed
-  window.__suriinAuthData = null;    // Store auth data for late-loading listeners
-  
-  console.log('[SuriinAI] Firebase initialized successfully');
-} catch (err) {
-  console.error('[SuriinAI] Firebase initialization error:', err);
-  // Show login page on load even if Firebase fails (for debugging)
-  window.addEventListener('DOMContentLoaded', () => {
-    const overlay = document.getElementById('loading-overlay');
-    const loginWrapper = document.getElementById('login-wrapper');
-    if (overlay) overlay.classList.add('hidden');
-    if (loginWrapper) loginWrapper.style.display = '';
-  });
+if (!authInstance || !dbInstance) {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showAuthInitializationError, { once: true });
+  } else showAuthInitializationError();
 }
 
 // ── Page Detection ────────────────────────────────────────────────────────────
 const currentPage = (() => {
   const path = window.location.pathname;
-  if (path === '/' || path.includes('index'))          return 'login';
+  if (path === '/' || path === '/login' || path.includes('index')) return 'login';
   if (path.includes('user-dashboard'))                 return 'user-dashboard';
   if (path.includes('expert-dashboard'))               return 'expert-dashboard';
   if (path.includes('expert-resolved'))                return 'expert-resolved';
@@ -71,8 +61,8 @@ const currentPage = (() => {
 
 const currentPath = window.location.pathname;
 const isAdminScopedPath = currentPath.startsWith('/admin/');
-const isAdminPage = currentPage === 'admin-dashboard' || currentPage === 'admin-users';
-const isExpertPage = currentPage === 'expert-dashboard' || currentPage === 'expert-resolved';
+const isAdminPage = currentPath.startsWith('/admin-') || currentPath.startsWith('/admin/');
+const isExpertPage = currentPath.startsWith('/expert-');
 
 function normalizeRole(rawRole) {
   const role = (rawRole || '').toLowerCase();
@@ -82,9 +72,9 @@ function normalizeRole(rawRole) {
 }
 
 function getDashboardPathForRole(role) {
-  if (role === 'admin') return '/admin-dashboard';
-  if (role === 'expert') return '/expert-dashboard';
-  return '/user-dashboard';
+  const path = role === 'admin' ? '/admin-dashboard' : role === 'expert' ? '/expert-dashboard' : '/user-dashboard';
+  const reportId = new URLSearchParams(window.location.search).get('report_id');
+  return reportId ? `${path}?report_id=${encodeURIComponent(reportId)}` : path;
 }
 
 async function fetchUserRole(user) {
@@ -92,50 +82,22 @@ async function fetchUserRole(user) {
   return profile.role;
 }
 
+function setProfileImage(host, source) {
+  const image = document.createElement('img');
+  image.src = String(source);
+  image.alt = 'Profile photo';
+  image.style.cssText = 'display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;';
+  host.replaceChildren(image);
+}
+
 const PROFILE_CACHE_KEY = (uid) => `suriin_profile_${uid}`;
 const AVATAR_CACHE_KEY  = (uid) => `suriin_avatar_${uid}`;
 const CACHED_UID_KEY = 'suriin_cached_uid';
 
 async function fetchUserProfile(user) {
-  // ── Cache check: return immediately if we have a fresh profile ────────────
-  try {
-    const cached = sessionStorage.getItem(PROFILE_CACHE_KEY(user.uid));
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      try {
-        sessionStorage.setItem(CACHED_UID_KEY, user.uid);
-        if (parsed && parsed.role) sessionStorage.setItem('suriin_cached_role', parsed.role);
-      } catch (e) {}
-      // Fire-and-forget lastLogin update — don't await so we don't block
-      dbInstance.collection('Users').doc(user.uid)
-        .update({ lastLogin: new Date().toISOString() })
-        .catch(() => {});
-      console.log('[SuriinAI Auth] Profile served from cache');
-      return parsed;
-    }
-  } catch (e) { /* ignore parse errors */ }
-
-  // ── Cache miss: fetch from Firestore ─────────────────────────────────────
-  const userDocRef = dbInstance.collection('Users').doc(user.uid);
+  const userDocRef = dbInstance.table('users').record(user.id);
   const userDoc = await userDocRef.get();
-
-  if (!userDoc.exists) {
-    await userDocRef.set({
-      email: user.email,
-      displayName: user.displayName || 'User',
-      role: 'user',
-      suspended: false,
-      createdAt: new Date().toISOString(),
-      lastLogin: new Date().toISOString()
-    });
-    const freshProfile = { role: 'user', suspended: false, data: { role: 'user', suspended: false } };
-    try {
-      sessionStorage.setItem(PROFILE_CACHE_KEY(user.uid), JSON.stringify(freshProfile));
-      sessionStorage.setItem(CACHED_UID_KEY, user.uid);
-      sessionStorage.setItem('suriin_cached_role', freshProfile.role);
-    } catch (e) {}
-    return freshProfile;
-  }
+  if (!userDoc.exists) throw new Error('Your account profile is missing. Apply the Supabase schema before signing in.');
 
   // Fire-and-forget lastLogin
   userDocRef.update({ lastLogin: new Date().toISOString() }).catch(() => {});
@@ -145,9 +107,9 @@ async function fetchUserProfile(user) {
   // ── Cache avatar separately (base64 is large, keep profile cache small) ───
   try {
     if (data.photoURL) {
-      sessionStorage.setItem(AVATAR_CACHE_KEY(user.uid), data.photoURL);
+      sessionStorage.setItem(AVATAR_CACHE_KEY(user.id), data.photoURL);
     } else {
-      sessionStorage.removeItem(AVATAR_CACHE_KEY(user.uid));
+      sessionStorage.removeItem(AVATAR_CACHE_KEY(user.id));
     }
   } catch (e) {}
 
@@ -163,8 +125,8 @@ async function fetchUserProfile(user) {
 
   // ── Store profile in cache ──────────────────────────────────────────
   try {
-    sessionStorage.setItem(PROFILE_CACHE_KEY(user.uid), JSON.stringify(profile));
-    sessionStorage.setItem(CACHED_UID_KEY, user.uid);
+    sessionStorage.setItem(PROFILE_CACHE_KEY(user.id), JSON.stringify(profile));
+    sessionStorage.setItem(CACHED_UID_KEY, user.id);
     sessionStorage.setItem('suriin_cached_role', profile.role);
   } catch (e) {}
 
@@ -211,14 +173,14 @@ function applyRoleAwareSharedNavigation(role) {
   }
 
   if (dashboardText) {
-    dashboardText.textContent = isAdmin ? 'Command Center' : (isExpert ? 'Investigator Portal' : 'My Reports');
+    dashboardText.textContent = isAdmin ? 'Command Center' : (isExpert ? 'Expert Portal' : 'My Reports');
   }
 }
 
 // ── Instant Layout Reveal for returning users ────────────────────────────────
-// Runs synchronously before onAuthStateChanged (which is async).
+// Runs synchronously before Supabase auth observer (which is async).
 // Pre-populates the entire navbar (role badge, avatar, nav text) from cache
-// so onAuthStateChanged's later DOM mutations are no-ops → no bounce.
+// so Supabase auth observer's later DOM mutations are no-ops → no bounce.
 (function instantReveal() {
   try {
     if (currentPage === 'privacy' || currentPage === 'login') return;
@@ -236,7 +198,7 @@ function applyRoleAwareSharedNavigation(role) {
     if (dashWrapper) { dashWrapper.style.display = ''; dashWrapper.classList.add('dashboard--revealed'); }
     if (overlay)     overlay.classList.add('hidden');
 
-    // Pre-populate role badge so onAuthStateChanged text change is a no-op
+    // Pre-populate role badge so Supabase auth observer text change is a no-op
     const roleBadge = document.getElementById('header-role-badge');
     if (roleBadge) {
       const isAdmin = role === 'admin';
@@ -250,21 +212,21 @@ function applyRoleAwareSharedNavigation(role) {
     if (dashboardText) {
       const isAdmin = role === 'admin';
       const isExpert = role === 'expert';
-      dashboardText.textContent = isAdmin ? 'Command Center' : (isExpert ? 'Investigator Portal' : 'My Reports');
+      dashboardText.textContent = isAdmin ? 'Command Center' : (isExpert ? 'Expert Portal' : 'My Reports');
     }
 
-    // Pre-populate avatar from dedicated avatar cache (instant, no Firestore)
+    // Pre-populate avatar from dedicated avatar cache (instant, no PostgreSQL)
     const cachedAvatar = sessionStorage.getItem(AVATAR_CACHE_KEY(cachedUid));
     const avatarEl = document.getElementById('user-avatar');
     if (avatarEl && cachedAvatar) {
-      avatarEl.innerHTML = `<img src="${cachedAvatar}" alt="Profile photo" style="display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;">`;
+      setProfileImage(avatarEl, cachedAvatar);
     }
 
     // On settings page: also pre-populate the profile picture avatar instantly
     if (currentPage === 'settings' && cachedAvatar) {
       const picAvatar = document.getElementById('profile-pic-avatar');
       if (picAvatar) {
-        picAvatar.innerHTML = `<img src="${cachedAvatar}" alt="Profile photo" style="display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;">`;
+        setProfileImage(picAvatar, cachedAvatar);
       }
       const removeBtn = document.getElementById('remove-profile-pic-btn');
       if (removeBtn) removeBtn.style.display = '';
@@ -276,18 +238,27 @@ function applyRoleAwareSharedNavigation(role) {
 
 // ── Auth State Observer ───────────────────────────────────────────────────────
 // This fires once on page load and on every auth state change (login/logout).
-// Add timeout to prevent infinite loading if Firebase stalls
+// Add timeout to prevent infinite loading if Supabase stalls
 if (authInstance) {
-  authInstance.onAuthStateChanged(async (user) => {
+  authInstance.observe(async (user) => {
   const overlay = document.getElementById('loading-overlay');
 
   if (user) {
     // ── User is signed in ──────────────────────────────────────────────
     try {
-      // Ensure user document exists in Firestore
-      console.log('[SuriinAI Auth] Auth state changed - user signed in:', user.uid);
+      // Ensure user document exists in PostgreSQL
+      console.log('[SuriinAI Auth] Auth state changed - user signed in:', user.id);
+      await completeGoogleAgreement(user);
       const profile = await fetchUserProfile(user);
       const role = profile.role;
+      if(role !== 'admin') {
+        const response=await fetch('/api/platform-config');
+        if(!response.ok)throw new Error('Platform configuration unavailable');
+        const config=await response.json();
+        if(config.maintenanceMode){location.replace('/maintenance');return;}
+      }
+
+      window.__suriinAuthData = { user, role, profile };
 
       if (profile.suspended) {
         alert('Your account has been suspended. Please contact an administrator.');
@@ -297,18 +268,6 @@ if (authInstance) {
       }
 
       if (currentPage === 'login') {
-        // ── CHECK PRIVACY AGREEMENT BEFORE REDIRECTING ──────────────────
-        // If privacy hasn't been agreed to, stay on login page to show modal
-        const privacyAgreed = localStorage.getItem('privacy_policy_agreed') === 'true';
-        
-        if (!privacyAgreed) {
-          // Don't redirect yet — privacy modal needs to be shown first
-          console.log('[SuriinAI Auth] User authenticated but privacy not agreed. Showing privacy modal.');
-          // The privacy modal code below will handle showing it
-          return;
-        }
-        
-        // Privacy agreed — now safe to redirect to dashboard
         window.location.href = getDashboardPathForRole(role);
         return; // Stop — page will redirect
       }
@@ -365,7 +324,7 @@ if (authInstance) {
       window.__suriinAuthReady = true;
 
       // Dispatch a custom event so dashboard.js can start fetching data
-      console.log('[SuriinAI Auth] Dispatching suriin:auth-ready event for user:', user.uid, 'role:', role);
+      console.log('[SuriinAI Auth] Dispatching suriin:auth-ready event for user:', user.id, 'role:', role);
       window.dispatchEvent(new CustomEvent('suriin:auth-ready', {
         detail: { user, role, profile }
       }));
@@ -374,9 +333,9 @@ if (authInstance) {
       // Push credentials to the Chrome Extension (via content.js relay).
       // content.js listens for this event and forwards to background.js.
       try {
-        const idToken = await user.getIdToken();
+        const idToken = await window.suriinSession.accessToken();
         window.dispatchEvent(new CustomEvent('suriin:credentials-ready', {
-          detail: { uid: user.uid, email: user.email || '', idToken, role }
+          detail: { uid: user.id, email: user.email || '', idToken, role }
         }));
       } catch (e) { /* getIdToken failed — extension sync skipped */ }
 
@@ -390,7 +349,7 @@ if (authInstance) {
       
       if (err.code === 'permission-denied') {
         errorMsg += 'You do not have permission to access this. Contact your administrator.';
-        console.error('[SuriinAI Auth] Permission denied - missing Firestore access');
+        console.error('[SuriinAI Auth] Permission denied - missing PostgreSQL access');
       } else if (err.code === 'failed-precondition') {
         errorMsg += 'Database is not configured properly. Contact support.';
         console.error('[SuriinAI Auth] Database configuration error');
@@ -401,28 +360,11 @@ if (authInstance) {
         errorMsg += `${err.message}`;
       }
 
-      // Show error to user on login page, or allow page to load on dashboards
-      if (currentPage === 'login') {
-        showLoginError(errorMsg);
-      } else {
-        // On dashboards, still show the page but log the error
-        console.warn('[SuriinAI Auth] Allowing page load despite Firestore error:', errorMsg);
-      }
-      
-      // Always populate user info if we have a user
-      populateUserInfo(user);
-      const dashWrapper = document.getElementById('dashboard-wrapper');
-      if (dashWrapper) { dashWrapper.style.display = ''; dashWrapper.classList.add('dashboard--revealed'); }
+      window.__suriinAuth = null;
+      window.__suriinAuthData = null;
+      if (currentPage === 'login') showLoginError(errorMsg);
+      else { window.location.href = '/?auth_error=1'; return; }
       if (overlay) overlay.classList.add('hidden');
-
-      // Expose with default role
-      window.__suriinAuth = { user, role: 'user', profile: { role: 'user', suspended: false } };
-      window.__suriinAuthData = { user, role: 'user', profile: { role: 'user', suspended: false } };
-      window.__suriinAuthReady = true;
-      applyRoleAwareSharedNavigation('user');
-      window.dispatchEvent(new CustomEvent('suriin:auth-ready', {
-        detail: { user, role: 'user', profile: { role: 'user', suspended: false } }
-      }));
     }
   } else {
     // ── User is NOT signed in ──────────────────────────────────────────
@@ -431,7 +373,8 @@ if (authInstance) {
 
     if (!isPublicPage) {
       // Redirect unauthenticated users away from protected pages
-      window.location.href = '/';
+      const reportId = new URLSearchParams(window.location.search).get('report_id');
+      window.location.href = reportId ? `/?report_id=${encodeURIComponent(reportId)}` : '/';
       return;
     }
 
@@ -452,136 +395,93 @@ if (authInstance) {
   });
 }
 
-// ── Privacy Policy Agreement Modal ────────────────────────────────────────────
+// Consent is requested only during signup or an explicit Google action.
+async function completeGoogleAgreement(user) {
+  const pending = sessionStorage.getItem(GOOGLE_AGREEMENT_KEY);
+  if (!pending && !(currentPage === 'login' && window.suriinOAuthReturn)) return;
+  const isGoogle = user.app_metadata?.provider === 'google' ||
+    user.identities?.some(identity => identity.provider === 'google');
+  if (!isGoogle) {
+    sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
+    return;
+  }
+  try {
+    const receipt = JSON.parse(pending);
+    const age = Date.now() - Date.parse(receipt?.privacyAcceptedAt);
+    if (!window.suriinOAuthReturn || currentPage !== 'login' ||
+        receipt?.privacyPolicyVersion !== PRIVACY_VERSION || receipt?.termsVersion !== TERMS_VERSION ||
+        !Number.isFinite(age) || age < 0 || age > 30 * 60 * 1000) {
+      throw new Error('Please start Google sign-in again and review the agreement.');
+    }
+    await dbInstance.table('users').record(user.id).update({
+      privacyPolicyVersion: PRIVACY_VERSION, termsVersion: TERMS_VERSION,
+      privacyAcceptedAt: receipt.privacyAcceptedAt, termsAcceptedAt: receipt.privacyAcceptedAt
+    });
+    window.suriinOAuthReturn = false;
+    sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
+  } catch (error) {
+    await authInstance.signOut();
+    sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
+    window.suriinOAuthReturn = false;
+    const wrapper = document.getElementById('login-wrapper');
+    if (wrapper) wrapper.style.display = '';
+    throw new Error('Google sign-in could not finish saving your agreement. Please try again.');
+  }
+}
+
 class PrivacyAgreementModal {
   constructor() {
     this.modal = document.getElementById('privacy-agreement-modal');
-    this.backdrop = this.modal?.querySelector('.modal__backdrop');
-    this.closeBtn = document.getElementById('privacy-modal-close');
-    this.declineBtn = document.getElementById('privacy-decline-btn');
-    this.agreeBtn = document.getElementById('privacy-agree-btn');
-    this.loginWrapper = document.getElementById('login-wrapper');
-    
-    // Check if user has already agreed
-    this.hasAgreed = localStorage.getItem('privacy_policy_agreed') === 'true';
-    
-    console.log('[SuriinAI Privacy Modal] Initialized:', {
-      modalExists: !!this.modal,
-      hasAgreed: this.hasAgreed,
-      loginWrapperExists: !!this.loginWrapper,
-      elementsFound: {
-        backdrop: !!this.backdrop,
-        closeBtn: !!this.closeBtn,
-        declineBtn: !!this.declineBtn,
-        agreeBtn: !!this.agreeBtn
+    if (!this.modal) return;
+    ['privacy-modal-close', 'privacy-decline-btn'].forEach(id => document.getElementById(id)?.addEventListener('click', () => this.finish(false)));
+    this.modal.querySelector('.modal__backdrop')?.addEventListener('click', () => this.finish(false));
+    document.getElementById('privacy-agree-btn')?.addEventListener('click', () => this.finish(true));
+    this.modal.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { event.preventDefault(); this.finish(false); }
+      if (event.key === 'Tab') {
+        const items = [...this.modal.querySelectorAll('button, a[href], input, summary')].filter(el => !el.disabled && el.getClientRects().length);
+        const first = items[0], last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     });
   }
-
-  showIfNeeded() {
-    console.log('[SuriinAI Privacy Modal] showIfNeeded() called:', {
-      hasAgreed: this.hasAgreed,
-      modalExists: !!this.modal,
-      loginWrapperExists: !!this.loginWrapper
-    });
-    
-    if (!this.hasAgreed && this.modal) {
-      console.log('[SuriinAI Privacy Modal] ✓ Showing privacy modal (not yet agreed)');
-      this.show();
-      // Hide login/signup forms until privacy is agreed
-      if (this.loginWrapper) {
-        this.loginWrapper.style.display = 'none';
-        console.log('[SuriinAI Privacy Modal] ✓ Hidden login wrapper');
-      }
-    } else if (this.hasAgreed && this.loginWrapper) {
-      // Show login form if already agreed
-      console.log('[SuriinAI Privacy Modal] ✓ User already agreed, showing login form');
-      this.loginWrapper.style.display = '';
-    }
+  request(required = false) {
+    if (!this.modal) return Promise.resolve(false);
+    document.getElementById('privacy-required-message').hidden = !required;
+    if (this.pending) return this.pending;
+    this.previousFocus = document.activeElement;
+    this.previousOverflow = document.body.style.overflow;
+    this.modal.classList.remove('modal--hidden');
+    this.modal.querySelector('.modal__body').scrollTop = 0;
+    document.body.style.overflow = 'hidden';
+    document.getElementById('privacy-modal-close').focus();
+    this.pending = new Promise(resolve => this.resolve = resolve);
+    return this.pending;
   }
-
-  show() {
-    if (this.modal) {
-      console.log('[SuriinAI Privacy Modal] ✓ Revealing modal (removing modal--hidden class)');
-      this.modal.classList.remove('modal--hidden');
-      document.body.style.overflow = 'hidden';
-    } else {
-      console.error('[SuriinAI Privacy Modal] ✗ Cannot show modal - element not found!');
-    }
-  }
-
-  hide() {
-    if (this.modal) {
-      this.modal.classList.add('modal--hidden');
-      document.body.style.overflow = '';
-    }
-  }
-
-  attachListeners() {
-    if (this.closeBtn) {
-      this.closeBtn.addEventListener('click', () => this.decline());
-    }
-    if (this.backdrop) {
-      this.backdrop.addEventListener('click', () => this.decline());
-    }
-    if (this.declineBtn) {
-      this.declineBtn.addEventListener('click', () => this.decline());
-    }
-    if (this.agreeBtn) {
-      this.agreeBtn.addEventListener('click', () => this.agree());
-    }
-  }
-
-  agree() {
-    // Save agreement to localStorage
-    localStorage.setItem('privacy_policy_agreed', 'true');
-    this.hasAgreed = true;
-    this.hide();
-    
-    console.log('[SuriinAI Auth] User agreed to privacy policy');
-    
-    // Check if user is already authenticated — if so, redirect to dashboard immediately
-    // Otherwise, show the login form to let them sign in
-    if (authInstance && authInstance.currentUser) {
-      console.log('[SuriinAI Auth] User already authenticated, redirecting to dashboard...');
-      // Just reload the page — onAuthStateChanged will handle redirect now that privacy is agreed
-      window.location.reload();
-    } else {
-      // Show login form for unauthenticated users
-      if (this.loginWrapper) {
-        this.loginWrapper.style.display = '';
-      }
-    }
-  }
-
-  decline() {
-    // Show message about agreement requirement
-    const message = 'You must agree to our Privacy Policy to use Suriin AI. You will be redirected away.';
-    alert(message);
-    
-    // Redirect to safe external page
-    window.location.href = 'https://www.google.com/search?q=Google.com';
+  finish(accepted) {
+    if (!this.resolve) return;
+    const consent = document.getElementById('signup-privacy-consent');
+    if (consent) consent.checked = accepted;
+    this.modal.classList.add('modal--hidden');
+    document.body.style.overflow = this.previousOverflow;
+    this.previousFocus?.focus();
+    const resolve = this.resolve;
+    this.resolve = null; this.pending = null;
+    resolve(accepted);
   }
 }
-
-// Initialize and show on page load
-console.log('[SuriinAI Auth] Creating privacy modal instance...');
 const privacyModal = new PrivacyAgreementModal();
-
-console.log('[SuriinAI Auth] Document readyState:', document.readyState);
-
-if (document.readyState === 'loading') {
-  console.log('[SuriinAI Auth] Document still loading, waiting for DOMContentLoaded...');
-  document.addEventListener('DOMContentLoaded', () => {
-    console.log('[SuriinAI Auth] DOMContentLoaded fired - setting up privacy modal');
-    privacyModal.attachListeners();
-    privacyModal.showIfNeeded();
-  });
-} else {
-  console.log('[SuriinAI Auth] Document already loaded - setting up privacy modal immediately');
-  privacyModal.attachListeners();
-  privacyModal.showIfNeeded();
-}
+document.querySelectorAll('#signup-privacy-link, [data-privacy-dialog]').forEach(link => link.addEventListener('click', event => {
+  event.preventDefault();
+  privacyModal.request();
+}));
+document.getElementById('signup-privacy-consent')?.addEventListener('change', event => {
+  if (event.target.checked) {
+    event.target.checked = false;
+    privacyModal.request();
+  }
+});
 
 // ── Login Form Handler ────────────────────────────────────────────────────────
 const loginForm = document.getElementById('login-form');
@@ -613,13 +513,12 @@ if (loginForm && authInstance) {
     loginBtn.disabled = true;
 
     try {
-      const credential = await authInstance.signInWithEmailAndPassword(email, password);
+      const credential = await authInstance.signIn(email, password);
       const signedInUser = credential.user;
 
       // Explicit RBAC routing right after successful sign-in.
       const profile = await fetchUserProfile(signedInUser);
       const role = profile.role;
-      const privacyAgreed = localStorage.getItem('privacy_policy_agreed') === 'true';
 
       if (profile.suspended) {
         alert('Your account has been suspended. Please contact an administrator.');
@@ -627,11 +526,7 @@ if (loginForm && authInstance) {
         return;
       }
 
-      if (privacyAgreed) {
-        window.location.href = getDashboardPathForRole(role);
-      }
-
-      // If privacy is not yet agreed, onAuthStateChanged keeps user on login so the modal can proceed.
+      window.location.href = getDashboardPathForRole(role);
     } catch (err) {
       console.error('[SuriinAI Auth] Login error:', err);
       loginBtn.classList.remove('loading');
@@ -640,7 +535,7 @@ if (loginForm && authInstance) {
       // User-friendly error messages
       const errorMessages = {
         'auth/user-not-found':       'No account found with this email address.',
-        'auth/wrong-password':       'Incorrect password. Please try again.',
+        'invalid_credentials':       'Incorrect password. Please try again.',
         'auth/invalid-email':        'Please enter a valid email address.',
         'auth/too-many-requests':    'Too many failed attempts. Please try again later.',
         'auth/invalid-credential':   'Invalid email or password. Please try again.',
@@ -799,12 +694,12 @@ class ForgotPasswordModal {
     try {
       console.log('[SuriinAI Auth] Sending password reset email to:', email);
       
-      // Call Firebase password reset
+      // Call Supabase password reset
       if (!authInstance) {
-        throw new Error('Firebase not initialized');
+        throw new Error('Supabase not initialized');
       }
       
-      await authInstance.sendPasswordResetEmail(email);
+      await authInstance.resetPassword(email);
       console.log('[SuriinAI Auth] Password reset email sent successfully ✅');
 
       // Store email for display in success message
@@ -932,10 +827,10 @@ if (logoutBtn && authInstance) {
       console.log('[SuriinAI Auth] Logging out...');
       logoutBtn.disabled = true;
       logoutBtn.textContent = 'Signing out...';
-      clearProfileCache(authInstance.currentUser?.uid);
+      clearProfileCache(window.__suriinAuthData?.user?.id);
       await authInstance.signOut();
       console.log('[SuriinAI Auth] Logout successful ✅');
-      // onAuthStateChanged will redirect to login
+      // Supabase auth observer will redirect to login
     } catch (err) {
       console.error('[SuriinAI Auth] Logout error:', err);
       logoutBtn.disabled = false;
@@ -1104,6 +999,12 @@ function clearAllSignupErrors() {
 
 // ── Sign Up Form Handler ───────────────────────────────────────────────────────
 const signupForm = document.getElementById('signup-form');
+document.getElementById('signup-btn')?.addEventListener('click', async event => {
+  if (!document.getElementById('signup-privacy-consent')?.checked) {
+    event.preventDefault();
+    if (await privacyModal.request(true)) signupForm?.requestSubmit();
+  }
+});
 if (signupForm && authInstance) {
   signupForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1163,6 +1064,11 @@ if (signupForm && authInstance) {
       hasError = true;
     }
 
+    const consent = document.getElementById('signup-privacy-consent');
+    if (!consent?.checked) {
+      if (await privacyModal.request(true)) signupForm.requestSubmit();
+      return;
+    }
     if (hasError) return;
 
     // Set loading state
@@ -1172,10 +1078,20 @@ if (signupForm && authInstance) {
 
     try {
       console.log('[SuriinAI Auth] Creating new user account...');
-      const userCredential = await authInstance.createUserWithEmailAndPassword(email, password);
+      const configResponse=await fetch('/api/platform-config');
+      if(!configResponse.ok)throw new Error('Platform configuration unavailable');
+      const config=await configResponse.json();
+      if(config.maintenanceMode || config.acceptNewRegistrations===false)throw new Error('New registrations are temporarily unavailable.');
+      const acceptedAt = new Date().toISOString();
+      const userCredential = await authInstance.signUp(email, password, { displayName, firstName, lastName, phone, privacyPolicyVersion: PRIVACY_VERSION, privacyAcceptedAt: acceptedAt, termsVersion: TERMS_VERSION, termsAcceptedAt: acceptedAt });
       const user = userCredential.user;
 
-      await user.updateProfile({ displayName });
+      if (!userCredential.session) {
+        alert('Check your email to confirm your account before signing in.');
+        signupBtn.classList.remove('loading'); signupBtn.disabled = false;
+        return;
+      }
+      await window.suriinSession.updateProfile({ displayName });
 
       const userDoc = {
         email,
@@ -1188,7 +1104,7 @@ if (signupForm && authInstance) {
       };
       if (phone) userDoc.phone = phone;
 
-      await dbInstance.collection('Users').doc(user.uid).set(userDoc);
+      await dbInstance.table('users').record(user.id).upsert(userDoc);
 
       console.log('[SuriinAI Auth] User account created successfully ✅');
     } catch (err) {
@@ -1197,9 +1113,9 @@ if (signupForm && authInstance) {
       signupBtn.disabled = false;
 
       const errorMessages = {
-        'auth/email-already-in-use':    'This email is already registered. Try logging in instead.',
+        'user_already_exists':    'This email is already registered. Try logging in instead.',
         'auth/invalid-email':           'Please enter a valid email address.',
-        'auth/weak-password':           'Password is too weak. Please use a stronger password.',
+        'weak_password':           'Password is too weak. Please use a stronger password.',
         'auth/network-request-failed':  'Network error. Check your internet connection and try again.',
         'auth/too-many-requests':       'Too many requests. Please try again later.',
         'auth/operation-not-allowed':   'Account creation is temporarily disabled.',
@@ -1210,7 +1126,7 @@ if (signupForm && authInstance) {
   });
 }
 
-// ── Initialize Google Sign-In Button (After Firebase Ready) ─────────────────
+// ── Initialize Google Sign-In Button (After Supabase Ready) ─────────────────
 function setupGoogleSignIn() {
   // Only setup on login page
   if (currentPage !== 'login') {
@@ -1221,14 +1137,11 @@ function setupGoogleSignIn() {
   const googleSigninBtn = document.getElementById('google-signin-btn');
   
   if (!googleSigninBtn) {
-    console.warn('[SuriinAI Auth] Google sign-in button not found on login page, retrying...');
-    setTimeout(setupGoogleSignIn, 500);
     return;
   }
   
   if (!authInstance || !dbInstance) {
-    console.warn('[SuriinAI Auth] Firebase not initialized yet, retrying...');
-    setTimeout(setupGoogleSignIn, 500);
+    googleSigninBtn.disabled = true;
     return;
   }
 
@@ -1240,18 +1153,23 @@ function setupGoogleSignIn() {
   googleSigninBtn.dataset.setupDone = 'true';
 
   googleSigninBtn.addEventListener('click', async () => {
+    // Google may create an account as well as sign in; review before leaving the app.
+    if (!(await privacyModal.request())) return;
     try {
       console.log('[SuriinAI Auth] Starting Google sign-in...');
       
       // Show loading state
       googleSigninBtn.classList.add('loading');
       googleSigninBtn.disabled = true;
-      
-      const provider = new firebase.auth.GoogleAuthProvider();
-      await authInstance.signInWithPopup(provider);
-      console.log('[SuriinAI Auth] Google sign-in completed - onAuthStateChanged will handle the rest');
-      // onAuthStateChanged will handle the Firestore write and redirect
+      sessionStorage.setItem(GOOGLE_AGREEMENT_KEY, JSON.stringify({
+        privacyPolicyVersion: PRIVACY_VERSION, termsVersion: TERMS_VERSION,
+        privacyAcceptedAt: new Date().toISOString()
+      }));
+      await authInstance.google();
+      console.log('[SuriinAI Auth] Google sign-in completed - Supabase auth observer will handle the rest');
+      // Supabase auth observer will handle the PostgreSQL write and redirect
     } catch (err) {
+      sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
       console.error('[SuriinAI Auth] Google sign-in error:', err);
       console.error('[SuriinAI Auth] Error code:', err.code);
       console.error('[SuriinAI Auth] Error message:', err.message);
@@ -1265,7 +1183,7 @@ function setupGoogleSignIn() {
         'auth/popup-closed-by-user': 'Sign-in was cancelled. Please try again.',
         'auth/popup-blocked': 'The sign-in popup was blocked. Please check your browser settings.',
         'auth/cancelled-popup-request': 'The sign-in popup was cancelled.',
-        'auth/unauthorized-domain': 'This domain is not authorized for Google sign-in. Check Firebase settings.',
+        'auth/unauthorized-domain': 'This domain is not authorized for Google sign-in. Check Supabase settings.',
         'auth/network-request-failed': 'Network error. Please check your internet connection and try again.',
         'auth/operation-not-allowed': 'Google sign-in is not enabled. Contact support.',
       };
@@ -1317,17 +1235,20 @@ function populateUserInfo(user) {
   // ── Populate user-info slot inside dropdown ───────────────────────────────
   if (userInfoSlot) {
     const displayName = user.displayName || user.email.split('@')[0] || 'User';
-    userInfoSlot.innerHTML = `
-      <div class="avatar-dropdown__name">${displayName}</div>
-      <div class="avatar-dropdown__email">${user.email || ''}</div>
-    `;
+    const nameLabel = document.createElement('div');
+    nameLabel.className = 'avatar-dropdown__name';
+    nameLabel.textContent = displayName;
+    const emailLabel = document.createElement('div');
+    emailLabel.className = 'avatar-dropdown__email';
+    emailLabel.textContent = user.email || '';
+    userInfoSlot.replaceChildren(nameLabel, emailLabel);
   }
 
   // ── Avatar: render photo or initials ─────────────────────────────────────
   function renderAvatar(photoURL) {
     if (!avatarEl) return;
     if (photoURL) {
-      avatarEl.innerHTML = `<img src="${photoURL}" alt="Profile photo">`;
+      setProfileImage(avatarEl, photoURL);
     } else {
       const initials = (user.displayName || user.email || 'U')
         .split('@')[0].substring(0, 2).toUpperCase();
@@ -1335,9 +1256,9 @@ function populateUserInfo(user) {
     }
   }
 
-  // Read photoURL: try dedicated avatar cache first (instant), then Firestore
+  // Read photoURL: try dedicated avatar cache first (instant), then PostgreSQL
   const cachedAvatar = (() => {
-    try { return sessionStorage.getItem(AVATAR_CACHE_KEY(user.uid)) || null; }
+    try { return sessionStorage.getItem(AVATAR_CACHE_KEY(user.id)) || null; }
     catch (e) { return null; }
   })();
 
@@ -1346,15 +1267,15 @@ function populateUserInfo(user) {
   } else {
     // Show initials immediately so the avatar is never empty (prevents layout reflow)
     renderAvatar(null);
-    // Then fetch photo from Firestore and swap in when ready
-    const db = window.__suriinFirestore;
+    // Then fetch photo from PostgreSQL and swap in when ready
+    const db = window.__suriinRecords;
     if (db) {
-      db.collection('Users').doc(user.uid).get()
+      db.table('users').record(user.id).get()
         .then((doc) => {
-          const firestorePhoto = doc.exists ? doc.data().photoURL : null;
-          if (firestorePhoto) {
-            try { sessionStorage.setItem(AVATAR_CACHE_KEY(user.uid), firestorePhoto); } catch (e) {}
-            renderAvatar(firestorePhoto);
+          const postgresPhoto = doc.exists ? doc.data().photoURL : null;
+          if (postgresPhoto) {
+            try { sessionStorage.setItem(AVATAR_CACHE_KEY(user.id), postgresPhoto); } catch (e) {}
+            renderAvatar(postgresPhoto);
           }
         })
         .catch(() => {});
@@ -1396,7 +1317,7 @@ function populateUserInfo(user) {
     avatarLogoutBtn.dataset.logoutInit = 'true';
     avatarLogoutBtn.addEventListener('click', async () => {
       try {
-        clearProfileCache(authInstance.currentUser?.uid);
+        clearProfileCache(window.__suriinAuthData?.user?.id);
         await authInstance.signOut();
       } catch (err) {
         console.error('[SuriinAI Auth] Logout error:', err);
@@ -1406,14 +1327,12 @@ function populateUserInfo(user) {
 }
 
 /**
- * Utility: Get the current user's Firebase ID token.
+ * Utility: Get the current user's Supabase ID token.
  * Used by dashboard.js when calling protected API endpoints.
  * @returns {Promise<string>}
  */
 async function getIdToken() {
-  const user = authInstance.currentUser;
-  if (!user) throw new Error('Not authenticated');
-  return user.getIdToken();
+  return window.suriinSession.accessToken();
 }
 
 // Expose for dashboard.js

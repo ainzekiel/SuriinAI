@@ -1,12 +1,16 @@
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
 <head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Suriin AI - Expert Case History.">
   <title>Suriin AI - Expert Resolved Cases</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/expert-assessment.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body>
   <div id="loading-overlay" class="loading-overlay">
@@ -16,7 +20,7 @@
   <div class="dashboard" id="dashboard-wrapper" style="display:none;">
     <header class="dashboard-header">
       <div class="header-brand">
-        <div class="header-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <span class="header-brand__name">Suriin AI</span>
         <span class="header-brand__role">Expert</span>
       </div>
@@ -104,7 +108,7 @@
             <span class="sidebar-link__icon">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             </span>
-            <span class="sidebar-link__text">Scam Analytics</span>
+            <span class="sidebar-link__text">My Analytics</span>
           </a>
           <div class="sidebar-divider"></div>
           <a href="/expert-settings" class="sidebar-link" id="nav-settings">
@@ -117,8 +121,8 @@
       </aside>
 
       <main class="dashboard-main">
-        <h1 class="dashboard-title">Resolved Case History</h1>
-        <p class="dashboard-subtitle">Read-only archive of cases you have personally closed.</p>
+        <h1 class="dashboard-title">Closed Case History</h1>
+        <p class="dashboard-subtitle">Read-only archive of closed cases.</p>
 
         <section class="reports-section">
           <div class="reports-header">
@@ -126,9 +130,15 @@
             <span class="reports-header__count" id="resolved-count">0 cases</span>
           </div>
 
-          <!-- Resolved Cases -->
-          <div class="triage-tabs" style="display: flex; gap: var(--space-sm); margin-bottom: var(--space-md); border-bottom: 1px solid var(--clr-border);">
-            <button class="tab-btn active" id="tab-resolved" style="background: none; border: none; border-bottom: 2px solid var(--clr-accent); color: var(--clr-accent); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">Resolved</button>
+          <!-- Resolved Cases Tabs -->
+          <div class="triage-tabs" id="resolved-tabs" style="display: flex; gap: var(--space-sm); margin-bottom: var(--space-md); border-bottom: 1px solid var(--clr-border);">
+            <button class="tab-btn active" id="tab-my-resolved" data-tab="my" style="background: none; border: none; border-bottom: 2px solid var(--clr-accent); color: var(--clr-accent); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer; position: relative; transition: all 0.2s ease;">
+              My Closed Cases
+              <span class="tab-glow" style="position: absolute; bottom: -2px; left: 0; right: 0; height: 2px; background: var(--clr-accent); box-shadow: 0 0 10px var(--clr-accent), 0 0 20px var(--clr-accent);"></span>
+            </button>
+            <button class="tab-btn" id="tab-all-resolved" data-tab="all" style="background: none; border: none; border-bottom: 2px solid transparent; color: var(--clr-text-muted); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer; position: relative; transition: all 0.2s ease;">
+              All Closed Cases
+            </button>
           </div>
 
           <!-- Filter bar -->
@@ -144,22 +154,13 @@
             </select>
           </div>
 
-          <div style="width: 100%; overflow: visible;">
+          <div class="expert-table-scroll" role="region" aria-label="Case table" tabindex="0">
             <table class="reports-table" id="resolved-table" style="table-layout: fixed; width: 100%;">
-              <thead>
-                <tr>
-                  <th id="th-resolved-at" style="width: 16%; min-width: 140px;">Resolved At</th>
-                  <th id="th-resolved-by" style="width: 14%; min-width: 120px;">Resolved by</th>
-                  <th id="th-platform" style="width: 14%; min-width: 110px;">Platform</th>
-                  <th id="th-verdict" style="width: 18%; min-width: 180px;">Expert Verdict</th>
-                  <th id="th-factors" style="width: 26%; min-width: 180px;">Risk Factors</th>
-                  <th id="th-reporter" style="width: 12%; min-width: 110px;">Reporter</th>
-                </tr>
-              </thead>
+              <thead><tr><th>Case</th><th id="th-resolved-at">Closed at</th><th id="th-resolved-by">Reviewed by</th><th>Platform</th><th>Expert verdict</th><th>Original risk</th><th>Category</th></tr></thead>
               <tbody id="resolved-tbody">
-                <tr class="skeleton-row"><td colspan="6"><div class="skeleton-cell"></div></td></tr>
-                <tr class="skeleton-row"><td colspan="6"><div class="skeleton-cell"></div></td></tr>
-                <tr class="skeleton-row"><td colspan="6"><div class="skeleton-cell"></div></td></tr>
+                <tr class="skeleton-row"><td colspan="7"><div class="skeleton-cell"></div></td></tr>
+                <tr class="skeleton-row"><td colspan="7"><div class="skeleton-cell"></div></td></tr>
+                <tr class="skeleton-row"><td colspan="7"><div class="skeleton-cell"></div></td></tr>
               </tbody>
             </table>
           </div>
@@ -212,73 +213,14 @@
 
       <div class="modal-body">
         <!-- Platform & Source Section (50/50 uniform columns) -->
-        <div class="modal-section">
-          <h3 class="modal-section__title">Platform & Source</h3>
-          
-          <div style="display: flex; align-items: stretch; gap: var(--space-lg); margin-bottom: var(--space-md);">
-            <!-- Left: Platform (50%) -->
-            <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm);">
-              <div style="background: var(--clr-bg-secondary); padding: var(--space-md); border-radius: var(--radius-md); flex: 1; display: flex; flex-direction: column; justify-content: center;">
-                <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Platform</div>
-                <div style="font-size: var(--font-md); font-weight: 600; color: var(--clr-text-primary);" id="modal-platform-name">Unknown</div>
-              </div>
-            </div>
-            
-            <!-- Right: Source Identifier (50%) -->
-            <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-md);">
-              <div style="background: var(--clr-bg-secondary); padding: var(--space-md); border-radius: var(--radius-md); flex: 1; display: flex; flex-direction: column; justify-content: center;">
-                <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Source Identifier</div>
-                <div style="font-size: var(--font-sm); font-weight: 500; color: var(--clr-text-primary); word-break: break-all;" id="modal-source-identifier">—</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- User Context Section (conditional, styled like Raw Evidence) -->
-        <div id="modal-user-context-section" class="modal-section" style="display: none;">
-          <h3 class="modal-section__title">User Context</h3>
-          <div id="modal-user-context" class="modal-extracted-text" style="max-height: 200px; white-space: pre-wrap; font-family: var(--font-sans); font-size: var(--font-sm); line-height: 1.5;">
-            —
-          </div>
-        </div>
-
+        <p class="expert-platform-line">Platform: <span id="modal-platform-name">Not recorded</span></p>
         <div class="modal-section" id="modal-image-wrapper" style="display:none;">
           <h3 class="modal-section__title">Submitted Image</h3>
           <img id="modal-image" alt="Submitted evidence" style="max-width: 100%; border-radius: var(--radius-md); border: 1px solid var(--clr-border);">
         </div>
 
         <!-- AI Analysis Section (30/70 horizontal layout) -->
-        <div class="modal-section">
-          <h3 class="modal-section__title">AI Analysis</h3>
-          
-          <div style="display: flex; align-items: flex-start; gap: var(--space-lg); margin-bottom: var(--space-md);">
-            <!-- Left: Risk Threat (30%) -->
-            <div style="flex: 0 0 30%; min-width: 0;">
-              <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Risk Threat</div>
-              <div style="font-size: var(--font-sm); color: var(--clr-text-primary);" id="modal-risk-threat">—</div>
-            </div>
-            
-            <!-- Right: Risk Factors (70%) -->
-            <div style="flex: 0 0 70%; min-width: 0;">
-              <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Risk Factors</div>
-              <div style="font-size: var(--font-sm); color: var(--clr-text-primary); line-height: 1.5;" id="modal-risk-factors">No factors</div>
-            </div>
-          </div>
-
-          <!-- AI Confidence row -->
-          <div style="display: flex; align-items: flex-start; gap: var(--space-lg);">
-            <div style="flex: 1; min-width: 0;">
-              <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">AI Confidence</div>
-              <div style="font-size: var(--font-sm); font-weight: 600;" id="modal-ai-confidence">—</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-section">
-          <h3 class="modal-section__title">Raw Evidence</h3>
-          <pre id="modal-raw-evidence" class="modal-extracted-text" style="max-height: 240px;"></pre>
-        </div>
-
+        <div class="modal-section"><p id="expert-case-reference" aria-label="Full case reference"></p><div id="expert-assessment"></div></div>
         <!-- Expert Notes / Reason for Dismissal (Read-only text display) -->
         <div class="modal-section" id="modal-notes-section">
           <h3 class="modal-section__title" id="modal-notes-label">Expert Notes</h3>
@@ -297,7 +239,7 @@
         
         <!-- Remediation Plan (Conditional, read-only) -->
         <div class="modal-section" id="modal-remediation-wrapper" style="display: none;">
-          <h3 class="modal-section__title">Remediation Plan</h3>
+          <h3 class="modal-section__title">Recommended actions</h3>
           <div id="modal-remediation-display" class="modal-extracted-text" style="background: var(--clr-bg-secondary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: var(--space-md); color: var(--clr-text-secondary); white-space: pre-wrap; font-family: var(--font-sans);">
           </div>
         </div>
@@ -318,12 +260,12 @@
   </div>
 
 
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
+  <script src="/static/js/expert-assessment.js"></script>
   <script src="/static/js/expert-resolved.js"></script>
 
   <script>
@@ -350,18 +292,23 @@
 
     if (logoutBtn) {
       logoutBtn.addEventListener('click', () => {
-        firebase.auth().signOut().then(() => {
+        window.suriinSession.signOut().then(() => {
           window.location.href = '/';
         });
       });
     }
 
     // Populate avatar dropdown user info
-    firebase.auth().onAuthStateChanged((user) => {
+    window.suriinSession.observe((user) => {
       if (user) {
         const userInfoEl = document.getElementById('avatar-dropdown-user-info');
         if (userInfoEl) {
-          userInfoEl.innerHTML = `<strong>${user.email}</strong><br><small style="color: var(--clr-text-muted);">Expert Reviewer</small>`;
+          const emailLabel = document.createElement('strong');
+          emailLabel.textContent = user.email || '';
+          const roleLabel = document.createElement('small');
+          roleLabel.textContent = 'Expert';
+          roleLabel.style.color = 'var(--clr-text-muted)';
+          userInfoEl.replaceChildren(emailLabel, document.createElement('br'), roleLabel);
         }
         document.getElementById('user-email').textContent = user.email;
         // Set avatar
@@ -441,5 +388,6 @@
       white-space: normal;
     }
   </style>
+  <script src="/static/js/pdf-preview.js"></script>
 </body>
 </html>

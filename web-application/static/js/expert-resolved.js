@@ -137,60 +137,44 @@ function showModalToast(message, type = 'info') {
 let resolvedReports = [];
 let resolvedCurrentPage = 1;
 const resolvedPerPage = 10;
-const currentArchiveTab = 'resolved';
+let currentResolvedTab = 'my'; // 'my' | 'all'
 let resolvedSortMode = 'newest';
 let resolvedVerdictFilter = 'all';
+let currentExpertId = null;
+let resolvedUiInitialized = false;
 
 window.addEventListener('suriin:auth-ready', (e) => {
-  const { role } = e.detail;
+  const { role, user } = e.detail;
 
   if (role !== 'expert') {
     window.location.href = getRoleHome(role);
     return;
   }
 
+  if (currentExpertId === user.id && unsubscribe_loadResolvedReports) return;
+  currentExpertId = user.id;
   ensureOverlayHidden();
-  setupModal();
-  setupResolvedFilters();
+  if (!resolvedUiInitialized) {
+    setupModal();
+    setupResolvedFilters();
+    setupResolvedTabs();
+    resolvedUiInitialized = true;
+  }
   loadResolvedReports();
 });
 
+let unsubscribe_loadResolvedReports;
 async function loadResolvedReports() {
-  const db = window.__suriinFirestore;
-  const auth = window.__suriinAuth;
-
-  if (!db) {
-    console.error('[SuriinAI Expert] Firestore not available.');
-    return;
-  }
-
-  try {
-    // Load Resolved + legacy Reviewed reports (backward compat)
-    let resolvedSnapshot, legacySnapshot;
-
-    try {
-      resolvedSnapshot = await db.collection('Reports')
-        .where('status', 'in', ['Resolved', 'Reviewed'])
-        .get();
-    } catch (queryErr) {
-      console.warn('[SuriinAI Expert] Status query failed, using fallback:', queryErr);
-
-      const fallbackSnapshot = await db.collection('Reports').get();
-      const allReports = fallbackSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-      resolvedReports = allReports.filter((r) => r.status === 'Resolved' || r.status === 'Reviewed');
-      resolvedReports.sort((a, b) => toMillis(b.resolvedAt || b.reviewedAt || b.created_at) - toMillis(a.resolvedAt || a.reviewedAt || a.created_at));
-      renderResolvedTable();
-      return;
-    }
-
-    resolvedReports = resolvedSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    resolvedReports.sort((a, b) => toMillis(b.resolvedAt || b.reviewedAt || b.created_at) - toMillis(a.resolvedAt || a.reviewedAt || a.created_at));
-
-    renderResolvedTable();
-  } catch (err) {
-    console.error('[SuriinAI Expert] Failed to load resolved reports:', err);
-    showDashboardToast('Unable to load resolved cases. Check Firestore permissions.', 'error');
-  }
+  const db = window.__suriinRecords;
+  if (!db) return;
+  if (unsubscribe_loadResolvedReports) unsubscribe_loadResolvedReports();
+  return new Promise(resolve => {
+    unsubscribe_loadResolvedReports = db.table('scam_reports').filter('status','in',['Resolved','Reviewed','Dismissed','Confirmed']).sort('created_at','desc').limit(20).subscribe(snapshot => {
+      resolvedReports = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      renderResolvedTable(); // Applies the selected sort once, after filtering.
+      resolve();
+    }, error => { console.error('Unable to load records:', error); resolve(); });
+  });
 }
 
 function setupResolvedFilters() {
@@ -212,6 +196,77 @@ function setupResolvedFilters() {
   }
 }
 
+function setupResolvedTabs() {
+  const tabMy = document.getElementById('tab-my-resolved');
+  const tabAll = document.getElementById('tab-all-resolved');
+
+  if (tabMy) {
+    tabMy.addEventListener('click', () => switchResolvedTab('my'));
+  }
+  if (tabAll) {
+    tabAll.addEventListener('click', () => switchResolvedTab('all'));
+  }
+}
+
+function switchResolvedTab(tab) {
+  if (tab !== 'my' && tab !== 'all') return;
+  currentResolvedTab = tab;
+  resolvedCurrentPage = 1;
+
+  const tabMy = document.getElementById('tab-my-resolved');
+  const tabAll = document.getElementById('tab-all-resolved');
+
+  if (tab === 'my') {
+    // Activate My Resolved Cases tab
+    if (tabMy) {
+      tabMy.classList.add('active');
+      tabMy.style.color = 'var(--clr-accent)';
+      tabMy.style.borderBottomColor = 'var(--clr-accent)';
+      // Add glow effect
+      let glow = tabMy.querySelector('.tab-glow');
+      if (!glow) {
+        glow = document.createElement('span');
+        glow.className = 'tab-glow';
+        glow.style.cssText = 'position: absolute; bottom: -2px; left: 0; right: 0; height: 2px; background: var(--clr-accent); box-shadow: 0 0 10px var(--clr-accent), 0 0 20px var(--clr-accent);';
+        tabMy.appendChild(glow);
+      }
+    }
+    // Deactivate All tab
+    if (tabAll) {
+      tabAll.classList.remove('active');
+      tabAll.style.color = 'var(--clr-text-muted)';
+      tabAll.style.borderBottomColor = 'transparent';
+      const glow = tabAll.querySelector('.tab-glow');
+      if (glow) glow.remove();
+    }
+  } else {
+    // Activate All Resolved Cases tab
+    if (tabAll) {
+      tabAll.classList.add('active');
+      tabAll.style.color = 'var(--clr-accent)';
+      tabAll.style.borderBottomColor = 'var(--clr-accent)';
+      // Add glow effect
+      let glow = tabAll.querySelector('.tab-glow');
+      if (!glow) {
+        glow = document.createElement('span');
+        glow.className = 'tab-glow';
+        glow.style.cssText = 'position: absolute; bottom: -2px; left: 0; right: 0; height: 2px; background: var(--clr-accent); box-shadow: 0 0 10px var(--clr-accent), 0 0 20px var(--clr-accent);';
+        tabAll.appendChild(glow);
+      }
+    }
+    // Deactivate My tab
+    if (tabMy) {
+      tabMy.classList.remove('active');
+      tabMy.style.color = 'var(--clr-text-muted)';
+      tabMy.style.borderBottomColor = 'transparent';
+      const glow = tabMy.querySelector('.tab-glow');
+      if (glow) glow.remove();
+    }
+  }
+
+  renderResolvedTable();
+}
+
 function renderResolutionHistory(_entries) {
 }
 
@@ -225,8 +280,17 @@ function renderResolvedTable() {
 
   if (!tbody) return;
 
+  // Apply tab filter (My Resolved Cases vs All Resolved Cases)
+  let filteredReports = resolvedReports;
+  if (currentResolvedTab === 'my' && currentExpertId) {
+    filteredReports = resolvedReports.filter(r => {
+      const resolvedBy = r.reviewedBy || r.resolved_by_uid || r.reviewed_by || '';
+      return resolvedBy === currentExpertId;
+    });
+  }
+
   // Apply verdict filter
-  let currentReports = resolvedReports.filter(r => {
+  let currentReports = filteredReports.filter(r => {
     if (resolvedVerdictFilter === 'all') return true;
     const v = String(r.expert_verdict || r.expertVerdict || '').trim().toLowerCase();
     if (resolvedVerdictFilter === 'safe') return v === 'safe' || v === 'verified safe';
@@ -240,8 +304,8 @@ function renderResolvedTable() {
     const tb = toMillis(b.resolvedAt || b.reviewedAt || b.created_at);
     return resolvedSortMode === 'oldest' ? ta - tb : tb - ta;
   });
-  if (thResolvedAt) thResolvedAt.textContent = 'Resolved At';
-  if (thResolvedBy) thResolvedBy.textContent = 'Resolved by';
+  if (thResolvedAt) thResolvedAt.textContent = 'Closed at';
+  if (thResolvedBy) thResolvedBy.textContent = 'Reviewed by';
 
   tbody.innerHTML = '';
   if (countEl) countEl.textContent = `${currentReports.length} case${currentReports.length !== 1 ? 's' : ''}`;
@@ -322,23 +386,23 @@ function renderResolvedTable() {
     tr.onclick = () => openReviewModal(report.id, 'resolved');
 
     const platformDomain = extractPlatform(report.url);
-    const verdictText = report.expert_verdict || report.expertVerdict || '';
+    const verdictText = report.expert_verdict || report.expertVerdict || (report.status==='Dismissed'?'Dismissed':'Not recorded');
     const verdictPill = buildVerdictPillFromText(verdictText);
-    const factorsHtml = buildRiskFactorPills(report);
+    const factorsHtml = escapeHtml(ExpertAssessment.readableLabel(report.expert_category || ExpertAssessment.category(report)));
 
     const ts = report.resolvedAt || report.reviewedAt || report.updated_at || report.created_at;
     const dateHtml = formatDateTwoLine(ts);
 
-    const byText = computeResolvedOrDismissedBy(report, false);
+    const byText = computeResolvedOrDismissedBy(report, report.status==='Dismissed');
 
-    const factorsTitle = buildRiskFactorsTitleText(report);
+    const factorsTitle = ExpertAssessment.readableLabel(report.expert_category || ExpertAssessment.category(report));
     tr.innerHTML = `
+      <td title="${escapeHtml(report.id)}">${escapeHtml(ExpertAssessment.shortRef(report.id))}</td>
       <td style="white-space: normal; line-height: 1.3;">${dateHtml}</td>
       <td style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(byText)}">${escapeHtml(byText)}</td>
-      <td class="clamp-2 wrap-anywhere" title="${escapeHtml(platformDomain)}">${escapeHtml(platformDomain)}</td>
-      <td>${verdictPill}</td>
+      <td class="clamp-2 wrap-anywhere" title="${escapeHtml(platformDomain)}">${escapeHtml(/facebook|messenger/.test(platformDomain)?'Facebook':platformDomain)}</td>
+      <td>${verdictPill}</td><td>${buildThreatBadge(report)}</td>
       <td class="clamp-2 wrap-anywhere" title="${escapeHtml(factorsTitle)}">${factorsHtml}</td>
-      <td class="text-preview" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(formatReporterID(report.user_id || ''))}">${escapeHtml(formatReporterID(report.user_id || ''))}</td>
     `;
 
     tbody.appendChild(tr);
@@ -813,21 +877,6 @@ function buildRiskFactorPills(report) {
   return visible;
 }
 
-function buildRiskFactorsTitleText(report) {
-  const raw = report.risk_factors || report.riskFactors || report.heuristics || report.factors || '';
-  let arr = [];
-  if (Array.isArray(raw)) arr = raw.slice();
-  else if (typeof raw === 'string' && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) arr = parsed;
-      else arr = raw.split(/[,;|]/).map(s => s.trim()).filter(Boolean);
-    } catch (_) {
-      arr = raw.split(/[,;|]/).map(s => s.trim()).filter(Boolean);
-    }
-  }
-  return arr.join(', ');
-}
 
 function getRoleHome(role) {
   if (role === 'admin') return '/admin-dashboard';
@@ -849,26 +898,16 @@ function escapeHtml(input) {
     .replaceAll("'", '&#39;');
 }
 
-function buildThreatBadge(score) {
-  const pct = Math.round(score * 100);
-  let label = 'Safe';
-  let cls = 'risk-score-badge--safe';
-
-  if (pct >= 70) {
-    label = 'Critical';
-    cls = 'risk-score-badge--critical';
-  } else if (pct >= 40) {
-    label = 'Warning';
-    cls = 'risk-score-badge--warning';
-  }
-
-  return `<span class="badge ${cls}" title="Threat level: ${label}">${label} (${pct}%)</span>`;
+function buildThreatBadge(report) {
+  const band = ExpertAssessment.band(report);
+  const variant = ({SAFE:'safe', LOW:'safe', MEDIUM:'warning', HIGH:'critical', CRITICAL:'critical'})[band] || 'info';
+  return `<span class="badge badge--${variant} original-risk-badge" title="Recorded overall risk score, not a probability">${escapeHtml(ExpertAssessment.label(report))}</span>`;
 }
 
 function openReviewModal(reportId, mode = 'resolved') {
-  const isDismissed = false;
   const report = resolvedReports.find((item) => item.id === reportId);
   if (!report) return;
+  const isDismissed = String(report.status).toLowerCase()==='dismissed';
 
   selectedReportId = reportId;
 
@@ -942,7 +981,7 @@ function openReviewModal(reportId, mode = 'resolved') {
   const imageSource = String(report.imageUrl || report.image_url || '').trim();
 
   // ── Header Info ────────────────────────────────────────────────────────────
-  if (titleEl) titleEl.textContent = `#${reportId.toUpperCase()}`;
+  if (titleEl) titleEl.textContent = `Case Review: #${reportId.slice(-6).toUpperCase()}`;
 
   // Reported by (anonymized)
   if (reportedByEl) {
@@ -985,7 +1024,7 @@ function openReviewModal(reportId, mode = 'resolved') {
   // ── AI Analysis ────────────────────────────────────────────────────────────
   // Risk Threat badge (replaces risk score)
   if (riskThreatEl) {
-    const threatHtml = buildThreatBadge(normalizeRisk(report.risk_score));
+    const threatHtml = buildThreatBadge(report);
     riskThreatEl.innerHTML = threatHtml;
   }
 
@@ -993,15 +1032,7 @@ function openReviewModal(reportId, mode = 'resolved') {
   if (evidenceEl) evidenceEl.textContent = report.evidence || report.text || 'No raw evidence provided.';
 
   // ── AI Confidence ────────────────────────────────────────────
-  const aiConfEl = document.getElementById('modal-ai-confidence');
-  if (aiConfEl) {
-    const rawConf = typeof report.ai_confidence === 'number' ? report.ai_confidence : (report.risk_score ? Math.min(report.risk_score, 1) : 0);
-    const confPct = Math.round(rawConf * 100);
-    const confLabel = confPct >= 40 ? `${confPct}% Scam Probability` : `${confPct}% Safe`;
-    const confColor = confPct >= 85 ? '#ef4444' : confPct >= 40 ? '#fb923c' : '#22c55e';
-    aiConfEl.textContent = confLabel;
-    aiConfEl.style.color = confColor;
-  }
+  ExpertAssessment.render(report);
 
   if (imageWrapper && imageEl) {
     if (imageSource) {
@@ -1014,7 +1045,7 @@ function openReviewModal(reportId, mode = 'resolved') {
   }
 
   // ── Final Verdict (read-only single badge) ─────────────────────────────────
-  const verdict = report.expert_verdict || report.expertVerdict || report.status || 'Safe';
+  const verdict = report.expert_verdict || report.expertVerdict || 'Not recorded';
   let badgeCls = 'badge--safe';
   let badgeStyle = '';
   if (verdict === 'Confirmed Threat') {

@@ -1,11 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Suriin AI - Threat Analytics Dashboard. Visualize threat patterns and platform activity.">
-  <title>Suriin AI - Threat Analytics</title>
+  <meta name="description" content="Suriin AI - Analytics Dashboard. Visualize threat patterns and platform activity.">
+  <title>Suriin AI - Analytics</title>
   <link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/admin-refinements.css">  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body>
   <!-- Loading overlay -->
@@ -20,7 +23,7 @@
     <!-- ── Header ──────────────────────────────────────────────────────── -->
     <header class="dashboard-header">
       <div class="header-brand">
-        <div class="header-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <span class="header-brand__name">Suriin AI</span>
         <span class="header-brand__role admin-role-badge">Admin</span>
       </div>
@@ -109,19 +112,25 @@
             <span class="sidebar-link__icon">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             </span>
-            <span class="sidebar-link__text">User Management</span>
+            <span class="sidebar-link__text">Expert Management</span>
           </a>
           <a href="/admin-analytics" class="sidebar-link sidebar-link--active" id="nav-analytics">
             <span class="sidebar-link__icon">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
             </span>
-            <span class="sidebar-link__text">Threat Analytics</span>
+            <span class="sidebar-link__text">Analytics</span>
           </a>
           <a href="/admin-audit-logs" class="sidebar-link" id="nav-audit">
             <span class="sidebar-link__icon">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             </span>
             <span class="sidebar-link__text">Audit Logs</span>
+          </a>
+          <a href="/admin-intelligence" class="sidebar-link" id="nav-intelligence">
+            <span class="sidebar-link__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.663 17h4.673M12 3v1M6.343 4.343l-.707-.707M18.364 4.343l.707-.707M4 12h1M20 12h1M12 20v1"/><circle cx="12" cy="12" r="4"/></svg>
+            </span>
+            <span class="sidebar-link__text">Threat Intelligence</span>
           </a>
           <div class="sidebar-divider"></div>
           <a href="/admin-settings" class="sidebar-link" id="nav-settings">
@@ -134,121 +143,51 @@
       </aside>
 
       <!-- ── Main Content ────────────────────────────────────────────────── -->
-      <main class="dashboard-main">
-
-        <h1 class="dashboard-title">Threat Analytics</h1>
-        <p class="dashboard-subtitle">Visualize threat patterns, AI-expert alignment, and platform activity trends.</p>
-
-        <!-- Expert Performance Analytics -->
-        <section class="reports-section" style="margin-bottom: var(--space-xl);">
-          <div class="reports-header" style="align-items: center;">
-            <h2 class="reports-header__title">Expert Performance</h2>
-            <div id="perf-period-group" style="display: flex; gap: var(--space-sm);">
-              <button class="btn btn--sm btn--primary" id="perf-btn-daily" data-period="daily">Daily</button>
-              <button class="btn btn--sm btn--ghost" id="perf-btn-weekly" data-period="weekly">Weekly</button>
-              <button class="btn btn--sm btn--ghost" id="perf-btn-monthly" data-period="monthly">Monthly</button>
-            </div>
+      <main class="dashboard-main analytics-page">
+        <div class="analytics-heading"><h1 class="dashboard-title">Analytics</h1><p class="dashboard-subtitle">Explore report trends, expert workload, and reviewed detection outcomes.</p><div class="admin-toolbar analytics-controls">
+          <label>Date range <select id="analytics-range"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="custom">Custom</option><option value="all">All time</option></select></label>
+          <span id="analytics-custom" class="analytics-custom-range" hidden><label>From <input id="analytics-start" type="date"></label><label>To <input id="analytics-end" type="date"></label></span>
+          <button id="analytics-refresh" class="btn btn--ghost btn--sm">Refresh</button><button id="analytics-export" class="btn btn--primary btn--sm" disabled>Export PDF</button>
+          <span id="analytics-updated" aria-live="polite">Loading…</span></div></div>
+        <p id="analytics-period-label">Dates use UTC. Export PDF opens the print dialog for the selected tab and filters.</p>
+        <div role="tablist" aria-label="Analytics sections" class="analytics-tabs">
+          <button role="tab" id="tab-threat-trends" aria-controls="threat-trends" aria-selected="true" data-tab="threat-trends">Threat trends</button>
+          <button role="tab" id="tab-expert-performance" aria-controls="expert-performance" aria-selected="false" tabindex="-1" data-tab="expert-performance">Expert performance</button>
+          <button role="tab" id="tab-detection-quality" aria-controls="detection-quality" aria-selected="false" tabindex="-1" data-tab="detection-quality">Detection quality</button>
+        </div><p id="analytics-feedback" role="status"></p><h2 id="analytics-print-title" class="print-only"></h2>
+        <section role="tabpanel" id="threat-trends" aria-labelledby="tab-threat-trends">
+          <div id="trend-counts" class="metric-strip"></div>
+          <article class="reports-section chart-card"><h2>Reports over time</h2><div class="chart-frame" id="time-chart"></div></article>
+          <div class="analytics-grid">
+            <article class="reports-section chart-card"><h2>Reports by platform</h2><div class="chart-frame" id="platform-chart"></div></article>
+            <article class="reports-section chart-card"><div class="reports-header"><h2>Scam categories</h2><label>Category source <select id="category-mode"><option value="suspected">Suspected</option><option value="confirmed">Expert-confirmed</option></select></label></div><div class="chart-frame" id="category-chart"></div></article>
           </div>
-          <div id="perf-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-lg); padding: var(--space-lg);">
-            <!-- Skeleton cards while loading -->
-            <div class="skeleton-perf-card" style="background: var(--clr-bg-card); border: 1px solid var(--clr-border); border-radius: var(--radius-lg); padding: var(--space-lg);">
-              <div class="skeleton-cell" style="width: 140px; height: 14px; margin-bottom: 12px;"></div>
-              <div class="skeleton-cell" style="width: 60px; height: 28px; margin-bottom: 8px;"></div>
-              <div class="skeleton-cell" style="width: 100px; height: 12px;"></div>
-            </div>
-            <div class="skeleton-perf-card" style="background: var(--clr-bg-card); border: 1px solid var(--clr-border); border-radius: var(--radius-lg); padding: var(--space-lg);">
-              <div class="skeleton-cell" style="width: 140px; height: 14px; margin-bottom: 12px;"></div>
-              <div class="skeleton-cell" style="width: 60px; height: 28px; margin-bottom: 8px;"></div>
-              <div class="skeleton-cell" style="width: 100px; height: 12px;"></div>
-            </div>
-          </div>
-          <div id="perf-empty" style="display: none; text-align: center; padding: var(--space-xl); color: var(--clr-text-muted);">
-            No expert activity data found for this period.
-          </div>
+          <article class="reports-section"><div class="reports-header"><div><h2>Report drill-down</h2><p id="admin-report-count" class="reports-header__count"></p></div><label>Status <select id="admin-report-filter"><option value="all">All</option><option value="unassigned">Unassigned</option><option value="investigating">Under investigation</option><option value="resolved">Resolved</option><option value="high-today">High-risk today (UTC)</option></select></label><a href="/admin-dashboard#case-oversight">Case Management →</a></div><div class="table-scroll"><table class="reports-table"><thead><tr><th>Reference</th><th>Status</th><th>Submitted</th></tr></thead><tbody id="admin-report-rows"></tbody></table></div><button id="admin-report-more" class="btn btn--ghost btn--sm" hidden>Show more</button></article>
         </section>
-
-        <!-- Charts Grid -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: var(--space-xl); margin-top: var(--space-lg);">
-
-          <!-- Chart 1: Most Exploited Domains -->
-          <section class="reports-section">
-            <div class="reports-header">
-              <h2 class="reports-header__title is-skeleton" style="width: 200px;">Most Exploited Domains</h2>
-            </div>
-            <div id="domains-chart-container" style="padding: var(--space-lg); position: relative; height: 350px;">
-              <!-- Skeleton shown while loading -->
-              <div id="domains-skeleton" style="display: flex; align-items: center; justify-content: center; height: 100%;">
-                <div style="text-align: center;">
-                  <div class="skeleton-cell" style="width: 200px; height: 200px; border-radius: 50%; margin: 0 auto;"></div>
-                  <div style="margin-top: var(--space-md);">
-                    <div class="skeleton-cell" style="width: 120px; height: 12px; margin: 8px auto;"></div>
-                    <div class="skeleton-cell" style="width: 80px; height: 12px; margin: 0 auto;"></div>
-                  </div>
-                </div>
-              </div>
-              <canvas id="domains-chart" aria-label="Most exploited domains pie chart" style="display: none;"></canvas>
-            </div>
-          </section>
-
-          <!-- Chart 2: AI vs Expert Alignment -->
-          <section class="reports-section">
-            <div class="reports-header">
-              <h2 class="reports-header__title is-skeleton" style="width: 180px;">AI vs Expert Alignment</h2>
-            </div>
-            <div id="alignment-chart-container" style="padding: var(--space-lg); position: relative; height: 350px;">
-              <!-- Skeleton shown while loading -->
-              <div id="alignment-skeleton" style="display: flex; align-items: center; justify-content: center; height: 100%;">
-                <div style="text-align: center;">
-                  <div class="skeleton-cell" style="width: 180px; height: 180px; border-radius: 50%; margin: 0 auto;"></div>
-                  <div class="skeleton-cell" style="width: 60px; height: 20px; margin: var(--space-sm) auto 4px;"></div>
-                  <div class="skeleton-cell" style="width: 80px; height: 12px; margin: 0 auto;"></div>
-                </div>
-              </div>
-              <canvas id="alignment-chart" aria-label="AI vs Expert alignment doughnut chart" style="display: none;"></canvas>
-              <div id="alignment-center-text" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; display: none;">
-                <div style="font-size: var(--font-2xl); font-weight: 700; color: var(--clr-text-primary);" id="alignment-total">0</div>
-                <div style="font-size: var(--font-xs); color: var(--clr-text-muted);">Reviewed</div>
-              </div>
-            </div>
-          </section>
-
-        </div>
-
-        <!-- Chart 3: Platform Activity (Full Width) -->
-        <section class="reports-section" style="margin-top: var(--space-xl);">
-          <div class="reports-header">
-            <h2 class="reports-header__title is-skeleton" style="width: 200px;">Platform Activity Trends</h2>
-            <span class="reports-header__count is-skeleton" style="width: 100px;">Last 3 months</span>
-          </div>
-          <div id="activity-chart-container" style="padding: var(--space-lg); position: relative; height: 400px;">
-            <!-- Skeleton shown while loading -->
-            <div id="activity-skeleton" style="display: flex; flex-direction: column; justify-content: flex-end; height: 100%; padding: 20px 0;">
-              <div style="display: flex; align-items: flex-end; gap: var(--space-md); height: 250px; justify-content: center;">
-                <div class="skeleton-cell" style="width: 60px; height: 120px;"></div>
-                <div class="skeleton-cell" style="width: 60px; height: 180px;"></div>
-                <div class="skeleton-cell" style="width: 60px; height: 90px;"></div>
-              </div>
-              <div style="display: flex; justify-content: center; gap: var(--space-md); margin-top: var(--space-md);">
-                <div class="skeleton-cell" style="width: 60px; height: 12px;"></div>
-                <div class="skeleton-cell" style="width: 60px; height: 12px;"></div>
-                <div class="skeleton-cell" style="width: 60px; height: 12px;"></div>
-              </div>
-            </div>
-            <canvas id="activity-chart" aria-label="Platform activity line chart" style="display: none;"></canvas>
-          </div>
+        <section role="tabpanel" id="expert-performance" aria-labelledby="tab-expert-performance" hidden>
+          <p>Resolved cases use their resolution date within the selected period. Active cases are current. Average review time measures claim to resolution; missing timestamps are excluded.</p>
+          <a id="expert-filter-reset" href="/admin-analytics?tab=expert-performance" hidden>Show all experts</a>
+          <article class="reports-section chart-card"><h2>Cases resolved by expert</h2><div class="chart-frame" id="expert-chart"></div></article>
+          <article class="reports-section table-scroll"><table class="reports-table"><thead><tr><th>Expert</th><th>Active cases now</th><th>Resolved in period</th><th>Average review time</th><th>Scam verdicts</th><th>Safe verdicts</th></tr></thead><tbody id="expert-table"></tbody></table></article>
         </section>
-
+        <section role="tabpanel" id="detection-quality" aria-labelledby="tab-detection-quality" hidden>
+          <p>Based on submitted reports with comparable expert reviews.</p><div id="quality-counts" class="metric-strip"></div>
+          <details class="metric-about"><summary>About these metrics</summary><p>Agreement compares recorded automated decisions and explicit expert verdicts on reviewed reports submitted in the selected period. It is not probability calibration or accuracy across all scans. Verdict changes use the same denominator. SEC counts require an explicit SEC advisory match. Evidence-source counts describe recorded fields, not which layer caused a detection; missing records are shown separately.</p></details>
+          <details id="verdict-directions"><summary>Verdict change directions</summary><p id="verdict-directions-text"></p></details>
+          <div class="analytics-grid"><article class="reports-section chart-card"><h2>AI vs expert verdicts</h2><div class="chart-frame" id="verdict-matrix"></div></article><article class="reports-section chart-card"><h2>Recorded evidence sources</h2><div class="chart-frame" id="sources-chart"></div></article></div>
+        </section>
       </main>
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
+  <script src="/static/js/admin-metrics.js"></script>
+  <script src="/static/js/user-report-view.js"></script>
   <script src="/static/js/admin-analytics.js"></script>
 </body>
 </html>

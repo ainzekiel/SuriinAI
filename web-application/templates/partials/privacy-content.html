@@ -1,62 +1,39 @@
 <section class="content-card legal-content privacy-legal-card">
-  <h1>Suriin AI - Privacy Policy &amp; Data Agreement</h1>
-  <p class="page-subtitle">Effective Date: April 2026</p>
-
-  <section class="legal-section">
-    <h2>1. Introduction</h2>
-    <p>
-      Welcome to Suriin AI. We are committed to protecting your personal information and your right to privacy.
-      This policy explains how we collect, use, and safeguard your data in compliance with the Republic Act No.
-      10173, also known as the Data Privacy Act of 2012 (DPA).
-    </p>
+  <h1>Suriin AI — Privacy Policy</h1>
+  <p class="page-subtitle">Updated 1 November 2026 · Development version</p>
+  <section class="legal-section"><h2>1. About this service</h2>
+    <p>Suriin AI is a scam-detection and report-review application maintained by the Suriin AI Capstone Development Team. Personal information controller: <strong>[Operator name and address — to be confirmed]</strong>. Privacy contact: <strong>[Public privacy email — to be confirmed]</strong>. These placeholders are not functioning contact details. For current development requests, contact your project administrator.</p>
+    <p>This notice describes the current application. The operator must complete its contact details, hosting locations, processing grounds, and retention schedule before public deployment.</p>
   </section>
-
-  <section class="legal-section">
-    <h2>2. Information We Collect</h2>
-    <p>To provide our scam detection services, we collect the following:</p>
+  <section class="legal-section"><h2>2. Information processed</h2>
     <ul class="privacy-list">
-      <li><strong>Account Information:</strong> Name, email address, and encrypted passwords used for authentication.</li>
-      <li><strong>Scanned Content:</strong> Text, links, or messages that you explicitly submit or that the extension scans via your selected scanning mode (Automatic, Manual, or Highlight).</li>
+      <li><strong>Account:</strong> email, name, optional phone number, profile details, role, preferences, and account activity. Authentication is handled by Supabase Auth; passwords are not exposed to reviewers.</li>
+      <li><strong>Reports:</strong> submitted or extracted text, links, available image evidence, source information, scan results, and expert review decisions. Submitted content can include information about you or other people.</li>
+      <li><strong>Browser storage:</strong> authentication session data, cached profile information, theme settings, and extension configuration. Automatic scanning processes content on supported pages when enabled; manual and highlight modes let you choose when to scan.</li>
     </ul>
-    <p class="privacy-note">
-      <strong>Note:</strong> Suriin AI does not secretly read or log your private conversations. Data is only processed when the extension is active and investigating potential threats.
-    </p>
+    <p>Only submit content you are entitled to share. Remove passwords, one-time codes, and unrelated sensitive information before reporting.</p>
   </section>
-
-  <section class="legal-section">
-    <h2>3. How We Use Your Information</h2>
-    <ul class="privacy-list">
-      <li>To analyze text and URLs using our AI model to determine scam risk scores.</li>
-      <li>To route flagged, high-risk reports to verified Cybersecurity Experts for manual review.</li>
-      <li>To display your scan history and personalized cybersecurity metrics on your user dashboard.</li>
-    </ul>
+  <section class="legal-section"><h2>3. Purposes and access</h2>
+    <p>We process account information to provide access and preferences, and report information to analyze possible scams, show report history, support expert review, and maintain threat intelligence. The current software can copy reviewed report text and labels into a training corpus when administrator telemetry is enabled, and has an administrative corpus-import feature. This is not automatically authorized by signup agreement: identifiable training use requires a separately established lawful basis and, where consent is needed, a separate optional choice. These features require an operational privacy review before use with real personal data.</p>
+    <p>Authorized experts and administrators can access records needed for their roles. Supabase supplies authentication and database services. If notification email is enabled, the configured mail provider processes recipient addresses and notification content, which can include report identifiers, verdicts, and user-facing review guidance. A report link requires sign-in and appropriate access.</p>
+    <p>Turning off email notifications does not remove in-app notifications. Email preferences are optional and separate from signup acknowledgement.</p>
+    <p>Automated assessment uses a language model, message rules, link checks, and registry matches to produce risk indicators. These can be wrong and do not establish that anyone committed an offence. Reports may receive human review; you may request clarification or correction. An automated risk score is not a binding legal decision.</p>
+    <p>Provider processing may occur outside the Philippines depending on the deployed configuration. Final hosting countries and service-provider arrangements have not yet been confirmed. The operator remains responsible for appropriate safeguards; this notice does not promise Philippines-only storage.</p>
   </section>
-
-  <section class="legal-section">
-    <h2>4. Data Security and Storage</h2>
-    <p>
-      All data is transmitted securely and stored using Google Firebase, which complies with top-tier international
-      security standards. We employ strict access controls; only authorized Experts can view flagged reports, and
-      they cannot see your personal account passwords.
-    </p>
+  <section class="legal-section"><h2>4. Storage, security, and retention</h2>
+    <p>The application uses role and ownership checks to restrict access. No system can guarantee absolute security. The public deployment must use HTTPS; the current local development service is not a public deployment.</p>
+    <p>The current application does not apply a fixed automatic retention period to all reports. Account deletion removes the account and detaches submitted reports from its user ID and email, but preserves report evidence and review information. Text or images may still contain identifying information; detaching an account is not the same as fully anonymizing or erasing its content. Retained corpus records and backups require separate review.</p>
   </section>
-
-  <section class="legal-section">
-    <h2>5. Your Rights as a Data Subject</h2>
-    <p>Under RA 10173, you possess the right to:</p>
-    <ul class="privacy-list">
-      <li><strong>Be Informed:</strong> Knowing exactly how your data is used (as outlined here).</li>
-      <li><strong>Access &amp; Correct:</strong> View your submitted reports and update your profile details.</li>
-      <li><strong>Erase:</strong> Request the complete deletion of your account and all associated scan data via the "Settings" page.</li>
-    </ul>
+  <section class="legal-section"><h2>5. Your choices and requests</h2>
+    <p>You can update profile details, change notification preferences, export available account data, and use the account-deletion control in Settings. You can disable automatic scanning or remove the extension; removing it does not delete server-side reports.</p>
+    <p>For access, correction, objection, withdrawal of consent, blocking or erasure, and applicable data-portability requests beyond these controls, contact the privacy contact once published or your project administrator during development. We may need to verify your identity and assess applicable legal limits. Withdrawing consent affects processing that relies on it; it does not automatically erase records lawfully retained on another ground. You may also raise a complaint with the <a href="https://privacy.gov.ph/data-subject-rights/" target="_blank" rel="noopener noreferrer">National Privacy Commission</a> and pursue applicable remedies.</p>
   </section>
-
-  <section class="legal-section">
-    <h2>6. Contact Us</h2>
-    <p>
-      If you have questions about this policy or your data rights, please contact the Suriin AI Capstone
-      Development Team.
-    </p>
+  <section class="legal-section"><h2>6. Signup acknowledgement and updates</h2>
+    <p>Signup presents a specific account/report-processing agreement and the <a href="/terms">Terms and Conditions</a>. Agree and continue accepts the displayed agreement and terms and checks the signup privacy box. The policy and terms versions and acceptance time accompany email/password registration. Google authentication can create an account, so the agreement is presented before that action too; the current Google flow does not persist an equivalent server-side acceptance record. Opening a page or viewing this policy alone does not indicate agreement.</p>
+    <p>The operator should communicate material changes and obtain fresh consent where required for new purposes. Accepting service terms or reading a notice is not blanket consent to all processing. See <a href="https://privacy.gov.ph/wp-content/uploads/2023/11/NPC-Circular-No.-2023-04_Guidelines-on-Consent_07Nov2023.pdf" target="_blank" rel="noopener noreferrer">NPC Circular No. 2023-04, Guidelines on Consent</a>.</p>
   </section>
-
+  <section class="legal-section"><h2>7. Philippine legal framework</h2>
+    <p>The applicable framework is <a href="https://privacy.gov.ph/data-privacy-act/" target="_blank" rel="noopener noreferrer">Republic Act No. 10173 (Data Privacy Act of 2012)</a>, its <a href="https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/2/70735" target="_blank" rel="noopener noreferrer">Implementing Rules and Regulations</a>, and relevant NPC issuances. Processing must be transparent, proportionate, and for legitimate purposes. Sections 12 and 13 distinguish lawful grounds for ordinary and sensitive personal information. A user's agreement cannot authorize all processing of other people's data.</p>
+    <p>This development notice is not a certification of compliance. The operator must document the appropriate grounds for each activity, necessary security measures, and a defensible retention schedule. The NPC’s <a href="https://privacy.gov.ph/the-right-to-be-informed/" target="_blank" rel="noopener noreferrer">right-to-be-informed guidance</a> calls for clear information about processing, recipients, automated decisions, controller contacts, retention, and rights. Unresolved deployment details above must be completed before public use.</p>
+  </section>
 </section>

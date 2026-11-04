@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Suriin AI - Threat Intelligence & Training Data">
+  <title>Suriin AI - Threat Intelligence</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <style>
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#273246; color:#e2e8f0; }
+    .badge-sec { background:#243d68; color:#b9d6ff; }
+    .badge-dti { background:#19483b; color:#a7f3d0; }
+    .badge-bsp { background:#493164; color:#e9d5ff; }
+    .badge-gov { background:#554521; color:#fde68a; }
+    .reports-table td { overflow-wrap:anywhere; }
+    .collection-panel { margin:0 0 24px; padding:18px 20px; border:1px solid var(--clr-border); border-radius:var(--radius-lg); background:var(--clr-bg-card, #111522); }
+    .collection-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+    .collection-status { display:flex; align-items:center; gap:8px; color:var(--clr-text-secondary); font-size:var(--font-sm); }
+    .collection-status::before { content:''; width:7px; height:7px; border-radius:50%; background:var(--clr-accent); flex-shrink:0; }
+    .collection-status[data-state="partial"]::before { background:#e6b66a; }
+    .collection-status[data-state="failed"]::before { background:#f08080; }
+    .collection-status[data-state="completed"]::before { background:#75c7a4; }
+    .collection-summary { margin-top:14px; border-top:1px solid var(--clr-border); padding-top:12px; }
+    .collection-summary[hidden] { display:none; }
+    .collection-summary summary { color:var(--clr-text-muted); font-size:var(--font-sm); cursor:pointer; width:fit-content; }
+    .collection-summary summary:hover { color:var(--clr-accent); }
+    .collection-results { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-top:14px; }
+    .collection-source { padding:14px 16px; border:1px solid var(--clr-border); border-radius:var(--radius-md); background:rgba(255,255,255,.02); }
+    .collection-source__counts { display:flex; gap:20px; margin:12px 0; color:var(--clr-text-secondary); font-size:var(--font-sm); }
+    .collection-source__counts strong { display:block; color:var(--clr-text-primary, #e2e8f0); font-size:20px; }
+    .collection-source__note { margin:0; font-size:12px; line-height:1.6; color:var(--clr-text-muted); }
+  </style>
+  <link rel="stylesheet" href="/static/css/theme.css">
+</head>
+<body>
+  <!-- Loading overlay -->
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-dots">
+      <span></span><span></span><span></span>
+    </div>
+  </div>
+
+  <div class="dashboard" id="dashboard-wrapper" style="display:none;">
+
+    <!-- ── Header ──────────────────────────────────────────────────────── -->
+    <header class="dashboard-header">
+      <div class="header-brand">
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
+        <span class="header-brand__name">Suriin AI</span>
+        <span class="header-brand__role admin-role-badge">Admin</span>
+      </div>
+      <div class="header-user">
+        <div class="header-user__meta">
+          <span class="header-user__email" id="user-email"></span>
+        </div>
+
+        <div class="header-user__actions">
+          <!-- ── Notification Bell ──────────────────────────────── -->
+          <div class="notification-bell" id="notification-bell-container">
+            <button class="notification-bell__btn" id="notification-bell-btn" aria-label="Notifications">
+              <span class="notification-bell__icon">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:22px;height:22px;color:#6C63FF;display:block;">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                </svg>
+              </span>
+              <span class="notification-bell__badge" id="notification-badge" style="display: none;">0</span>
+            </button>
+
+            <!-- Notification Dropdown -->
+            <div class="notification-dropdown" id="notification-dropdown" style="display: none;">
+              <div class="notification-dropdown__header">
+                <h3>Notifications</h3>
+                <button class="notification-dropdown__mark-all" id="mark-all-read-btn" style="display: none;">
+                  Mark all as read
+                </button>
+              </div>
+
+              <div class="notification-dropdown__list" id="notification-list">
+                <!-- Notifications populated here by JavaScript -->
+              </div>
+
+              <div class="notification-dropdown__empty" id="notification-empty" style="display: none;">
+                <div class="notification-empty__icon">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:32px;height:32px;opacity:0.5;display:block;">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                  </svg>
+                </div>
+                <p>No notifications</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- ── Avatar + Dropdown ──────────────────────── -->
+          <div class="avatar-menu" id="avatar-menu">
+            <div class="header-user__avatar" id="user-avatar" role="button" aria-haspopup="true" aria-expanded="false" title="Account menu"></div>
+            <div class="avatar-dropdown" id="avatar-dropdown" style="display:none;">
+              <div class="avatar-dropdown__user-info" id="avatar-dropdown-user-info"></div>
+              <div class="avatar-dropdown__divider"></div>
+              <a href="/admin-dashboard" class="avatar-dropdown__item">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                Dashboard
+              </a>
+              <a href="/admin-settings" class="avatar-dropdown__item">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l-.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                Settings
+              </a>
+              <div class="avatar-dropdown__divider"></div>
+              <button class="avatar-dropdown__item avatar-dropdown__item--danger" id="avatar-logout-btn">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                Log Out
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ── Layout: Sidebar + Main ──────────────────────────────────────── -->
+    <div class="dashboard-layout">
+
+      <!-- Sidebar Navigation -->
+      <aside class="sidebar" id="sidebar">
+        <nav class="sidebar-nav" aria-label="Main navigation">
+          <a href="/admin-dashboard" class="sidebar-link" id="nav-dashboard">
+            <span class="sidebar-link__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            </span>
+            <span class="sidebar-link__text">Dashboard</span>
+          </a>
+          <a href="/admin-users" class="sidebar-link" id="nav-users">
+            <span class="sidebar-link__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </span>
+            <span class="sidebar-link__text">Expert Management</span>
+          </a>
+          <a href="/admin-audit-logs" class="sidebar-link" id="nav-audit">
+            <span class="sidebar-link__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </span>
+            <span class="sidebar-link__text">Audit Logs</span>
+          </a>
+          <a href="/admin-analytics" class="sidebar-link" id="nav-analytics">
+            <span class="sidebar-link__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+            </span>
+            <span class="sidebar-link__text">Analytics</span>
+          </a>
+          <a href="/admin-intelligence" class="sidebar-link sidebar-link--active" id="nav-intelligence">
+            <span class="sidebar-link__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.663 17h4.673M12 3v1M6.343 4.343l-.707-.707M18.364 4.343l.707-.707M4 12h1M20 12h1M12 20v1"/><circle cx="12" cy="12" r="4"/></svg>
+            </span>
+            <span class="sidebar-link__text">Threat Intelligence</span>
+          </a>
+          <div class="sidebar-divider"></div>
+          <a href="/admin-settings" class="sidebar-link" id="nav-settings">
+            <span class="sidebar-link__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l-.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"/></svg>
+            </span>
+            <span class="sidebar-link__text">Settings</span>
+          </a>
+        </nav>
+      </aside>
+
+      <!-- Main Content -->
+      <main class="dashboard-main">
+        <h1 class="dashboard-title">Threat Intelligence & Training Data</h1>
+        <p class="dashboard-subtitle">Official SEC/DTI intelligence and AI training corpus management</p>
+
+        <div class="collection-panel">
+          <div class="collection-toolbar">
+            <span id="scrape-status" class="collection-status" role="status" aria-live="polite">Ready to update</span>
+            <button id="scrape-now" class="btn btn--primary btn--sm" type="button">Update Lists</button>
+          </div>
+          <details id="scrape-summary" class="collection-summary" hidden>
+            <summary>View update summary</summary>
+            <div id="scrape-details" class="collection-results"></div>
+          </details>
+        </div>
+        <div class="user-tabs" style="margin-bottom:24px;">
+          <button class="user-tab user-tab--active" data-intelligence-tab="blacklist">Blacklist</button>
+          <button class="user-tab" data-intelligence-tab="whitelist">Whitelist</button>
+          <button class="user-tab" data-intelligence-tab="corpus">AI Training Corpus <span id="corpus-count">0</span></button>
+        </div>
+        <section id="blacklist-section" class="intelligence-section" style="display:block;">
+          <div class="section-header" style="display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin-bottom:16px;">
+            <h2 class="section-title">Blacklist</h2>
+            <label for="blacklist-source">Source</label>
+            <select id="blacklist-source" class="dashboard-filter-select">
+              <option value="ALL">All Sources</option><option>SEC</option><option>DTI</option><option>BSP</option>
+              <option>COMMUNITY</option><option>REPORTS</option>
+            </select>
+          </div>
+          <div class="table-responsive" style="overflow-x:auto; border:1px solid var(--clr-border); border-radius:12px;">
+            <table class="reports-table"><thead><tr><th>Entity Name</th><th>Domain</th><th>Source</th><th>Reason</th><th>Risk Score</th><th>Evidence</th></tr></thead><tbody id="blacklist-tbody"></tbody></table>
+          </div>
+          <div style="display:flex; align-items:center; gap:16px; padding:16px 0;">
+            <button id="blacklist-prev" class="btn btn--ghost btn--sm" disabled>Previous</button>
+            <span id="blacklist-status" role="status"></span>
+            <button id="blacklist-next" class="btn btn--ghost btn--sm" disabled>Next</button>
+          </div>
+        </section>
+        <section id="whitelist-section" class="intelligence-section" style="display:none;">
+          <div class="section-header" style="display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin-bottom:16px;">
+            <h2 class="section-title">Whitelist</h2>
+            <label for="whitelist-source">Source</label>
+            <select id="whitelist-source" class="dashboard-filter-select">
+              <option value="ALL">All Sources</option><option>SEC</option><option>DTI</option><option>BSP</option>
+              <option>GOV</option>
+            </select>
+          </div>
+          <div class="table-responsive" style="overflow-x:auto; border:1px solid var(--clr-border); border-radius:12px;">
+            <table class="reports-table"><thead><tr><th>Entity Name</th><th>Domain</th><th>Source</th><th>Registration Number</th><th>Category</th><th>Evidence</th></tr></thead><tbody id="whitelist-tbody"></tbody></table>
+          </div>
+          <div style="display:flex; align-items:center; gap:16px; padding:16px 0;">
+            <button id="whitelist-prev" class="btn btn--ghost btn--sm" disabled>Previous</button>
+            <span id="whitelist-status" role="status"></span>
+            <button id="whitelist-next" class="btn btn--ghost btn--sm" disabled>Next</button>
+          </div>
+        </section>
+        <!-- Training Corpus Section -->
+        <section id="corpus-section" class="intelligence-section" style="display: none;">
+          <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-md); flex-wrap: wrap; gap: var(--space-sm);">
+            <h2 class="section-title">AI Training Corpus</h2>
+            <button id="btn-export-jsonl" class="btn btn--primary">
+              <span>📥</span>
+              <span>Export Corpus</span>
+            </button>
+          </div>
+
+          <!-- Migration Status -->
+          <div id="migration-status" class="alert alert--info" style="display: none; margin-bottom: var(--space-md); padding: var(--space-md); background: rgba(62, 207, 207, 0.1); border: 1px solid rgba(62, 207, 207, 0.3); border-radius: var(--radius-md);">
+            <span id="migration-message">Migrating data...</span>
+          </div>
+
+          <!-- Corpus Table -->
+          <div class="table-responsive" style="border: 1px solid var(--clr-border); border-radius: var(--radius-lg); overflow: hidden;">
+            <table class="reports-table" id="corpus-table" style="table-layout: fixed; width: 100%;">
+              <thead>
+                <tr>
+                  <th style="width: 50%;">Anonymized Text</th>
+                  <th style="width: 25%;">Classification</th>
+                  <th style="width: 25%;">Date</th>
+                </tr>
+              </thead>
+              <tbody id="corpus-tbody">
+                <tr class="skeleton-row"><td colspan="3"><div class="skeleton-cell" style="background: linear-gradient(90deg, rgba(255,255,255,0.15) 25%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.15) 75%); background-size: 600px 100%; height: 16px; border-radius: 4px;"></div></td></tr>
+                <tr class="skeleton-row"><td colspan="3"><div class="skeleton-cell" style="background: linear-gradient(90deg, rgba(255,255,255,0.15) 25%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.15) 75%); background-size: 600px 100%; height: 16px; border-radius: 4px;"></div></td></tr>
+                <tr class="skeleton-row"><td colspan="3"><div class="skeleton-cell" style="background: linear-gradient(90deg, rgba(255,255,255,0.15) 25%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.15) 75%); background-size: 600px 100%; height: 16px; border-radius: 4px;"></div></td></tr>
+              </tbody>
+            </table>
+            <div id="corpus-empty" class="empty-state" style="display: none; padding: var(--space-xl); text-align: center; color: var(--clr-text-secondary);">
+              <p style="color: #9898B2;">No training data available. Data is generated when experts resolve reports.</p>
+            </div>
+          </div>
+
+          <!-- Corpus Pagination -->
+          <div class="pagination-footer" id="corpus-pagination" style="display: none; justify-content: center; align-items: center; gap: var(--space-sm); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px solid var(--clr-border);">
+            <button class="btn btn--ghost btn--sm" id="corpus-pagination-prev" style="display: none;">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><path d="m15 18-6-6 6-6"/></svg>
+              Previous
+            </button>
+            <div id="corpus-pagination-numbers" style="display: flex; gap: 4px; align-items: center;"></div>
+            <button class="btn btn--ghost btn--sm" id="corpus-pagination-next" style="display: none;">
+              Next
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 4px;"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- SEC Detail Modal -->
+  <div class="modal-overlay" id="sec-detail-modal" style="display:none;">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2 class="modal-header__title">Entity Details</h2>
+        <button class="modal-close" onclick="document.getElementById('sec-detail-modal').style.display='none'" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- Dynamic content will be inserted here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Supabase & Scripts -->
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
+  <script src="/static/js/auth.js"></script>
+  <script src="/static/js/notification-bell.js"></script>
+  <script src="{{ url_for('static', filename='js/admin-intelligence.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/intelligence-lists.js') }}"></script>
+</body>
+</html>

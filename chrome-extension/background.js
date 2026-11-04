@@ -23,15 +23,21 @@
 
 'use strict';
 
+importScripts('web-origins.js', 'risk-contract.js', 'conversation-privacy.js');
+
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
 
 const ALARM_NAME = 'suriin_auto_scan';
 const ALARM_NOTIF_CHECK = 'suriin_notif_check';
+const ALARM_WATCHLIST_REFRESH = 'suriin_watchlist_refresh';
 const SCAN_INTERVAL_MINUTES = 1;
 const NOTIF_CHECK_INTERVAL_MINUTES = 1;
+const WATCHLIST_REFRESH_INTERVAL_HOURS = 6;
 const API_ENDPOINT = 'http://127.0.0.1:5000/api/scan-text';
 const FLASK_API_URL = 'http://127.0.0.1:5000';
 const STORAGE_KEY_AUTO_SCAN = 'suriin_auto_scan_enabled';
+const STORAGE_KEY_WATCHLIST_CACHE = 'suriin_watchlist_cache';
+const WATCHLIST_CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours in milliseconds
 
 function sanitizeScanText(input) {
   if (typeof input !== 'string') return '';
@@ -40,6 +46,120 @@ function sanitizeScanText(input) {
   text = text.replace(/^["'\u201C\u201D\u2018\u2019]+|["'\u201C\u201D\u2018\u2019]+$/g, '');
   text = text.replace(/\s+/g, ' ').trim();
   return text;
+}
+
+// ── WATCHLIST CACHE FUNCTIONS ─────────────────────────────────────────────────────
+
+async function getCachedWatchlist() {
+  try {
+    const result = await chrome.storage.local.get([STORAGE_KEY_WATCHLIST_CACHE]);
+    const cacheData = result[STORAGE_KEY_WATCHLIST_CACHE];
+    
+    if (!cacheData || !cacheData.data || !cacheData.timestamp) {
+      console.log('[SuriinAI BG] No watchlist cache found');
+      return null;
+    }
+    
+    // Check if cache is still valid
+    const now = Date.now();
+    if (now - cacheData.timestamp > WATCHLIST_CACHE_TTL) {
+      console.log('[SuriinAI BG] Watchlist cache expired');
+      await chrome.storage.local.remove([STORAGE_KEY_WATCHLIST_CACHE]);
+      return null;
+    }
+    
+    console.log('[SuriinAI BG] Using cached watchlist with', cacheData.data.length, 'items');
+    return cacheData.data;
+  } catch (error) {
+    console.warn('[SuriinAI BG] Error reading watchlist cache:', error);
+    return null;
+  }
+}
+
+async function setCachedWatchlist(watchlistData) {
+  try {
+    const cacheData = {
+      data: watchlistData,
+      timestamp: Date.now(),
+      version: '1.0'
+    };
+    
+    await chrome.storage.local.set({ [STORAGE_KEY_WATCHLIST_CACHE]: cacheData });
+    console.log('[SuriinAI BG] Cached watchlist with', watchlistData.length, 'items');
+  } catch (error) {
+    console.warn('[SuriinAI BG] Error caching watchlist:', error);
+  }
+}
+
+async function fetchAndCacheWatchlist() {
+  try {
+    const rows = [];
+    let cursor = null;
+    do {
+      const params = new URLSearchParams({ limit: '20' });
+      if (cursor) params.set('cursor', cursor);
+      const response = await fetch(`${FLASK_API_URL}/api/blacklist?${params}`, { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error(`Watchlist HTTP ${response.status}`);
+      const data = await response.json();
+      rows.push(...(data.watchlist || []));
+      const next = data.pagination?.hasMore ? data.pagination.nextCursor : null;
+      if (next && next === cursor) throw new Error('Invalid pagination cursor');
+      cursor = next;
+    } while (cursor);
+    await setCachedWatchlist(rows);
+    return rows;
+  } catch (error) { console.warn('Watchlist cache refresh failed:', error); return null; }
+}
+
+async function getWatchlist() {
+  // Try cache first
+  let watchlist = await getCachedWatchlist();
+  
+  if (!watchlist) {
+    // Fetch from backend if cache miss
+    watchlist = await fetchAndCacheWatchlist();
+  }
+  
+  return watchlist;
+}
+
+// Simple local fuzzy matching to reduce API calls
+function localWatchlistCheck(text, watchlist) {
+  if (!watchlist || !text || text.length < 3) return null;
+  
+  const lowerText = text.toLowerCase();
+  const companies = [];
+  
+  // Extract potential company names (simple heuristic)
+  const words = lowerText.split(/\s+/);
+  for (let i = 0; i < words.length; i++) {
+    // Check single words and combinations
+    for (let j = 1; j <= Math.min(4, words.length - i); j++) {
+      const phrase = words.slice(i, i + j).join(' ');
+      if (phrase.length < 3) continue;
+      
+      // Check against watchlist
+      for (const item of watchlist) {
+        const companyName = (item.company_name || '').toLowerCase();
+        if (companyName.includes(phrase) || phrase.includes(companyName)) {
+          companies.push({
+            company_name: item.company_name,
+            sec_category: item.sec_category,
+            confidence: Math.max(0.7, 1 - Math.abs(companyName.length - phrase.length) / Math.max(companyName.length, phrase.length)),
+            source: 'local_cache'
+          });
+        }
+      }
+    }
+  }
+  
+  if (companies.length > 0) {
+    // Return highest confidence match
+    companies.sort((a, b) => b.confidence - a.confidence);
+    return companies[0];
+  }
+  
+  return null;
 }
 
 // ── INSTALLATION HOOK ─────────────────────────────────────────────────────────
@@ -56,8 +176,20 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     console.log('[SuriinAI BG] Extension updated to version', chrome.runtime.getManifest().version);
   }
 
+  // Discard old scan caches that could contain participant identities.
+  const oldScans = await chrome.storage.local.get(null);
+  const legacyKeys = Object.keys(oldScans).filter(key => key.startsWith('suriin_last_scan_tab_') || key === 'suriin_last_scan' ||
+    key.startsWith('suriin_scan_result_'));
+  if (legacyKeys.length) await chrome.storage.local.remove(legacyKeys);
+
   // Start notification polling alarm on install/update
   startNotificationPolling();
+  
+  // Start watchlist refresh alarm
+  chrome.alarms.create(ALARM_WATCHLIST_REFRESH, {
+    delayInMinutes: 5, // Start 5 minutes after install
+    periodInMinutes: WATCHLIST_REFRESH_INTERVAL_HOURS * 60
+  });
 });
 
 // ── MESSAGE LISTENER ──────────────────────────────────────────────────────────
@@ -67,7 +199,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     try {
       switch (message.action) {
 
+      case 'STORE_ANONYMOUS_SCAN_RESULT': {
+        if (!sender.tab || (!message.result?.conversation || message.result.conversation.privacy_version !== 2) && message.result?.success !== false) {
+          sendResponse({success:false}); break;
+        }
+        await chrome.storage.session.set({[`suriin_scan_result_${sender.tab.id}_${message.scanId}`]:message.result});
+        sendResponse({success:true}); break;
+      }
+      case 'GET_ANONYMOUS_SCAN_RESULT': {
+        if (!sender.tab) { sendResponse({success:false}); break; }
+        const key = `suriin_scan_result_${sender.tab.id}_${message.scanId}`;
+        const data = await chrome.storage.session.get(key);
+        sendResponse(data[key] || {success:false,status:'pending'}); break;
+      }
+
+      case 'SCAN_CONVERSATION_TARGET': {
+        const state = await chrome.storage.local.get([STORAGE_KEY_AUTO_SCAN,'suriin_user_role']);
+        if (state.suriin_user_role === 'admin' || !state[STORAGE_KEY_AUTO_SCAN] || !sender.tab) {
+          sendResponse({ success: false, error: 'Automatic scanning is disabled' });
+          break;
+        }
+        const response = await fetch(`${FLASK_API_URL}/api/scan-conversation`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(message.snapshot), signal: AbortSignal.timeout(30000)
+        });
+        sendResponse(await response.json());
+        break;
+      }
+
       case 'START_AUTO_SCAN':
+        if ((await chrome.storage.local.get('suriin_user_role')).suriin_user_role === 'admin') { sendResponse({success:false,error:'Scanning is unavailable for admin accounts.'}); break; }
         await startAutoScan();
         sendResponse({ success: true, autoScanActive: true });
         break;
@@ -89,34 +250,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // The actual submission runs async in the background; the result is
       // stored in chrome.storage.local for the popup to read on next open.
       case 'SUBMIT_REPORT':
-        sendResponse({ success: true, pending: true });
-        chrome.storage.local.remove('suriin_last_submit_result');
-        submitReportToBackend(message.data)
-          .then((result) => {
-            chrome.storage.local.set({ suriin_last_submit_result: { ...result, pending: false } });
-          })
-          .catch((err) => {
-            console.error('[SuriinAI BG] Report submission failed:', err);
-            chrome.storage.local.set({
-              suriin_last_submit_result: { success: false, pending: false, error: err.message }
-            });
-          });
+        sendResponse(await submitReportToBackend(message.data));
         break;
 
       // ── SUBMIT_BULK_REPORT: Multiple flagged messages → POST to /api/push-reports ──
       case 'SUBMIT_BULK_REPORT':
-        sendResponse({ success: true, pending: true });
-        chrome.storage.local.remove('suriin_last_submit_result');
-        submitBulkReportToBackend(message.data)
-          .then((result) => {
-            chrome.storage.local.set({ suriin_last_submit_result: { ...result, pending: false } });
-          })
-          .catch((err) => {
-            console.error('[SuriinAI BG] Bulk report submission failed:', err);
-            chrome.storage.local.set({
-              suriin_last_submit_result: { success: false, pending: false, error: err.message }
-            });
-          });
+        sendResponse(await submitBulkReportToBackend(message.data));
         break;
 
       // ── CHECK_NOTIFICATIONS: Query Flask for unread notifications ────────
@@ -146,8 +285,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // ── MARK_ALL_NOTIFICATIONS_READ: Set isRead=true on multiple notifications ─
       case 'MARK_ALL_NOTIFICATIONS_READ':
         try {
-          const ids = Array.isArray(message.notificationIds) ? message.notificationIds : [];
-          await Promise.all(ids.map(id => markNotificationRead(id)));
+          await markNotificationRead(null, true);
           // Immediately refresh badge count
           await pollNotificationBadge();
           sendResponse({ success: true });
@@ -160,7 +298,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // ── STORE_AUTH_CREDENTIALS: Save user token/UID/role from content script ──
       case 'STORE_AUTH_CREDENTIALS':
         try {
+          if (sender.frameId !== 0 || !sender.tab || !SuriinWebOrigins.includes(new URL(sender.url).origin)) {
+            sendResponse({success:false, error:'Untrusted session source'});
+            break;
+          }
           const dataToStore = {
+            isAuthenticated: Boolean(message.uid && message.idToken),
             'suriin_user_uid': message.uid || '',
             'suriin_user_email': message.email || '',
             'suriin_id_token': message.idToken || ''
@@ -169,6 +312,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (message.role) {
             dataToStore['suriin_user_role'] = message.role;
           }
+          if (message.role === 'admin') { dataToStore[STORAGE_KEY_AUTO_SCAN] = false; await stopAutoScan(); }
           await chrome.storage.local.set(dataToStore);
           sendResponse({ success: true });
         } catch (err) {
@@ -180,7 +324,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'MOCK_SCAN':
         (async () => {
           try {
-            const scanResult = await callScanAPI(message.text || '');
+            const scanResult = await callScanAPI(message.text || '', message.anonymousConversation === true);
             sendResponse({ success: true, ...scanResult });
           } catch (err) {
             console.error('[SuriinAI BG] Real API failed:', err.message);
@@ -211,10 +355,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         break;
 
-      // ── GET_USER_ROLE: Fetch user role from Firestore ────────────────────
+      // ── GET_USER_ROLE: Fetch user role from PostgreSQL ────────────────────
       case 'GET_USER_ROLE':
         try {
-          const role = await getUserRoleFromFirestore();
+          const role = await getUserRoleFromPostgreSQL();
           sendResponse({ success: true, role });
         } catch (err) {
           console.error('[SuriinAI BG] Failed to get user role:', err);
@@ -224,18 +368,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       // ── EXPERT_CONFIRM_SCAM: Expert confirms scam with instant validation ──
       case 'EXPERT_CONFIRM_SCAM':
-        sendResponse({ success: true, pending: true });
-        chrome.storage.local.remove('suriin_last_submit_result');
-        submitExpertConfirmedReport(message.data)
-          .then((result) => {
-            chrome.storage.local.set({ suriin_last_submit_result: { ...result, pending: false } });
-          })
-          .catch((err) => {
-            console.error('[SuriinAI BG] Expert confirmation failed:', err);
-            chrome.storage.local.set({
-              suriin_last_submit_result: { success: false, pending: false, error: err.message }
-            });
-          });
+        sendResponse(await submitExpertConfirmedReport(message.data));
         break;
 
       // ── EXPERT_VERIFY_SAFE: Expert marks content as Verified Safe ──────────
@@ -251,18 +384,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       // ── EXPERT_INVESTIGATE: Expert starts investigation ────────────────────
       case 'EXPERT_INVESTIGATE':
-        sendResponse({ success: true, pending: true });
-        chrome.storage.local.remove('suriin_last_submit_result');
-        submitExpertInvestigation(message.data)
-          .then((result) => {
-            chrome.storage.local.set({ suriin_last_submit_result: { ...result, pending: false } });
-          })
-          .catch((err) => {
-            console.error('[SuriinAI BG] Expert investigation start failed:', err);
-            chrome.storage.local.set({
-              suriin_last_submit_result: { success: false, pending: false, error: err.message }
-            });
-          });
+        sendResponse(await submitExpertInvestigation(message.data));
         break;
 
       default:
@@ -295,6 +417,12 @@ if (chrome.alarms) {
     if (alarm.name === ALARM_NOTIF_CHECK) {
       console.log('[SuriinAI BG] Notification check alarm fired.');
       await pollNotificationBadge();
+    }
+
+    // ── Watchlist refresh alarm ──
+    if (alarm.name === ALARM_WATCHLIST_REFRESH) {
+      console.log('[SuriinAI BG] Watchlist refresh alarm fired.');
+      await fetchAndCacheWatchlist();
     }
   });
 }
@@ -334,15 +462,20 @@ function startNotificationPolling() {
   console.log('[SuriinAI BG] Notification polling alarm started.');
 }
 
+chrome.runtime.onStartup.addListener(() => {
+  startNotificationPolling();
+  pollNotificationBadge();
+});
+
 /** Called by alarm — checks for unread notifications and updates badge */
 async function pollNotificationBadge() {
   try {
     const result = await checkNotifications();
-    if (result.success && result.unreadCount > 0) {
+    if (result.success) {
       // Only set badge if auto-scan isn't showing its own badge
       const stored = await chrome.storage.local.get(STORAGE_KEY_AUTO_SCAN);
       if (!stored[STORAGE_KEY_AUTO_SCAN]) {
-        setBadge(String(result.unreadCount), '#EF4444');
+        setBadge(result.unreadCount > 0 ? String(result.unreadCount) : '', '#EF4444');
       }
     }
   } catch (err) {
@@ -355,7 +488,7 @@ async function pollNotificationBadge() {
 
 /**
  * Submits multiple per-message scam reports to the Flask /api/push-reports endpoint.
- * Each item in data.items becomes its own Firestore report document; they share
+ * Each item in data.items becomes its own PostgreSQL report document; they share
  * the same source identifier, url, and user context.
  * @param {Object} data - Bulk report data from popup.js handleReportSubmit
  * @returns {Promise<{success: boolean, reportIds?: string[], error?: string}>}
@@ -401,22 +534,17 @@ async function submitBulkReportToBackend(data) {
       user_email:        stored.suriin_user_email || ''
     },
     items: items.map((item) => ({
-      text:             String(item.text || '').substring(0, 5000),
+      text:             String(item.text || ''),
       risk_score:       Number(item.riskScore) || 0,
       ai_status:        String(item.aiStatus || ''),
+      scan_snapshot: item.scanSnapshot || null,
       ai_confidence:    Number(item.aiConfidence) || 0,
       matched_company:  item.matchedCompany || null,
       trigger_tokens:   Array.isArray(item.triggerTokens) ? item.triggerTokens : []
     }))
   };
 
-  console.log('[SuriinAI BG] Sending bulk payload:', JSON.stringify({
-    ...payload,
-    items: payload.items.map((i) => ({
-      ...i,
-      text: (i.text || '').substring(0, 60) + (i.text?.length > 60 ? '…' : '')
-    }))
-  }));
+  // Report contents are deliberately excluded from logs.
 
   const headers = { 'Content-Type': 'application/json' };
   if (stored.suriin_id_token) {
@@ -467,7 +595,10 @@ async function submitReportToBackend(data) {
   }
 
   const payload = {
-    evidence:          (data.evidence || data.text || '').substring(0, 5000),
+    report_keys: data.reportKeys,
+    scan_snapshot: data.scanSnapshot || null,
+    conversation:      data.conversation ? SuriinPrivacy.reportConversation(data.conversation) : null,
+    evidence:          (data.evidence || data.text || ''),
     url:               data.url || '',
     risk_score:        data.riskScore || 0,
     ai_verdict:        String(data.aiVerdict || data.reportType || 'WARNING').toUpperCase(),
@@ -482,10 +613,7 @@ async function submitReportToBackend(data) {
   };
 
   // Debug: log the outgoing payload (truncate text to keep logs readable)
-  console.log('[SuriinAI BG] Sending payload:', JSON.stringify({
-    ...payload,
-    text: (payload.text || '').substring(0, 60) + (payload.text?.length > 60 ? '…' : '')
-  }));
+  // Report contents are deliberately excluded from logs.
 
   const headers = { 'Content-Type': 'application/json' };
 
@@ -516,7 +644,7 @@ async function submitReportToBackend(data) {
   }
 
   console.log('[SuriinAI BG] Report submitted successfully:', result.report_id);
-  return { success: true, reportId: result.report_id };
+  return { success: true, reportId: result.report_id, alreadyReported: result.already_reported === true };
 }
 
 // ── NOTIFICATION CHECK ────────────────────────────────────────────────────────
@@ -553,7 +681,7 @@ async function checkNotifications() {
   const response = await fetch(url, {
     method: 'GET',
     headers,
-    signal: AbortSignal.timeout(5000)
+    signal: AbortSignal.timeout(30000)
   });
 
   if (!response.ok) {
@@ -561,6 +689,7 @@ async function checkNotifications() {
   }
 
   const data = await response.json();
+  if (!data.success) throw new Error(data.error || 'Notifications unavailable');
   return {
     success: true,
     unreadCount: data.unread_count || 0,
@@ -570,53 +699,22 @@ async function checkNotifications() {
 
 // ── MARK NOTIFICATION READ ────────────────────────────────────────────────────
 
-const FIRESTORE_PROJECT_ID = 'suriinai';
-
-/**
- * Marks a single Firestore Notification document as read via REST API.
- * Uses the stored id_token for authentication.
- * @param {string} notificationId - Firestore document ID
- */
-async function markNotificationRead(notificationId) {
-  if (!notificationId) return;
-
-  const stored = await chrome.storage.local.get(['suriin_id_token', 'suriin_user_role']);
-  const token = stored.suriin_id_token || '';
-  const role = (stored.suriin_user_role || '').toLowerCase();
-
-  // Determine collection based on role
-  let collection;
-  if (role === 'expert' || role === 'admin') {
-    collection = 'staff_notifications';
-  } else {
-    collection = 'user_notifications';
-  }
-
-  const url = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents/${collection}/${notificationId}?updateMask.fieldPaths=isRead`;
-
-  const res = await fetch(url, {
-    method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-    },
-    body: JSON.stringify({
-      fields: {
-        isRead: { booleanValue: true }
-      }
-    }),
-    signal: AbortSignal.timeout(5000)
+async function markNotificationRead(notificationId, all = false) {
+  if (!notificationId && !all) return;
+  const stored = await chrome.storage.local.get(['suriin_id_token']);
+  const token = stored.suriin_id_token;
+  if (!token) throw new Error('Authentication required');
+  const res = await fetch(`${FLASK_API_URL}/api/notifications/mark-read`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ notification_id: notificationId, all }), signal: AbortSignal.timeout(30000)
   });
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Firestore PATCH ${res.status}: ${text}`);
-  }
+  if (!res.ok) throw new Error(`Notification update failed: ${res.status}`);
 }
 
 // ── SCAN RUNNER ───────────────────────────────────────────────────────────────
 
 async function runAutoScanOnActiveTab() {
+  if ((await chrome.storage.local.get('suriin_user_role')).suriin_user_role === 'admin') return;
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
@@ -638,14 +736,16 @@ async function runAutoScanOnActiveTab() {
 
 // ── API CALL ─────────────────────────────────────────────────────────────────
 
-async function callScanAPI(text) {
+async function callScanAPI(text, anonymousConversation = false) {
   try {
+    const sanitizedText = sanitizeScanText(text);
+    
     const headers = { 'Content-Type': 'application/json' };
-    const payload = { text: sanitizeScanText(text) };
+    const payload = { text: sanitizedText };
 
     // Conditionally attach auth credentials if available
     try {
-      const stored = await chrome.storage.local.get(['suriin_id_token', 'suriin_user_uid']);
+      const stored = anonymousConversation ? {} : await chrome.storage.local.get(['suriin_id_token', 'suriin_user_uid']);
       if (stored.suriin_id_token) {
         headers['Authorization'] = `Bearer ${stored.suriin_id_token}`;
       }
@@ -658,72 +758,14 @@ async function callScanAPI(text) {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(30000)
     });
 
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
     const data = await response.json();
 
-    const overallRaw = (data.overall_status ?? data.risk_status ?? data.status ?? '').toString().trim();
-    const overallUpper = overallRaw.toUpperCase();
-    let status = (data.status ?? '').toString().trim().toLowerCase();
-    if (!status) {
-      if (overallUpper === 'CRITICAL') status = 'critical';
-      else if (overallUpper === 'WARNING') status = 'warning';
-      else if (overallUpper === 'SAFE') status = 'safe';
-      else status = 'warning';
-    }
-
-    let scorePct = null;
-    if (typeof data.overall_score === 'number') scorePct = data.overall_score;
-    else if (typeof data.score === 'number') scorePct = data.score;
-    else if (typeof data.overall_score === 'string' && data.overall_score.trim() !== '') scorePct = Number(data.overall_score);
-    else if (typeof data.score === 'string' && data.score.trim() !== '') scorePct = Number(data.score);
-    if (!Number.isFinite(scorePct)) scorePct = status === 'critical' ? 100 : (status === 'warning' ? 75 : 0);
-    scorePct = Math.max(0, Math.min(100, Math.round(scorePct)));
-
-    const watchlist = data.watchlist && typeof data.watchlist === 'object' ? data.watchlist : null;
-    const ai_scan = data.ai_scan && typeof data.ai_scan === 'object' ? data.ai_scan : null;
-
-    const message = data.message ?? (
-      status === 'critical'
-        ? 'CRITICAL: Matched an official SEC/DTI watchlist item.'
-        : (status === 'warning'
-          ? 'WARNING: AI flagged this message as suspicious.'
-          : 'SAFE: No watchlist match and AI found no suspicious patterns.')
-    );
-
-    return {
-      status,
-      confidence: scorePct / 100,
-      score: scorePct,
-      scorePct,
-      overall_status: overallUpper || (status === 'critical' ? 'CRITICAL' : (status === 'warning' ? 'WARNING' : 'SAFE')),
-      overall_score: scorePct,
-      watchlist,
-      ai_scan,
-      matched_company: watchlist?.matched_company || null,
-      trigger_tokens:  Array.isArray(ai_scan?.trigger_tokens) ? ai_scan.trigger_tokens : [],
-      ai_confidence:   typeof ai_scan?.ai_confidence === 'number' ? ai_scan.ai_confidence : 0,
-      message,
-      breakdown: {
-        message_tone: {
-          is_flagged: String(ai_scan?.status || '').toUpperCase() === 'SUSPICIOUS',
-          severity: String(ai_scan?.status || '').toUpperCase() === 'SUSPICIOUS' ? 'warning' : 'safe',
-          display_text: ai_scan?.detail || (String(ai_scan?.status || '').toUpperCase() === 'SUSPICIOUS'
-            ? 'Suspicious language patterns detected.'
-            : 'No suspicious patterns detected.')
-        },
-        gov_records: {
-          is_flagged: String(watchlist?.status || '').toUpperCase() === 'MATCHED',
-          severity: String(watchlist?.status || '').toUpperCase() === 'MATCHED' ? 'critical' : 'safe',
-          display_text: watchlist?.detail || (String(watchlist?.status || '').toUpperCase() === 'MATCHED'
-            ? 'Matched an official SEC/DTI watchlist item.'
-            : 'No watchlist match found.')
-        }
-      }
-    };
+    return SuriinRisk.normalize(data);
   } catch (err) {
     console.error('[SuriinAI BG] API call failed:', err);
     throw new Error('Server offline or unreachable');
@@ -756,7 +798,7 @@ function showNotification(title, message, type) {
   const notificationId = `suriin_${type}_${Date.now()}`;
   chrome.notifications.create(notificationId, {
     type:     'basic',
-    iconUrl:  'icons/icon48.png',
+    iconUrl:  'icons/suriin-ai-48.png',
     title,
     message,
     priority: type === 'critical' ? 2 : 1
@@ -773,10 +815,10 @@ function setBadge(text, color) {
 // ── EXPERT-SPECIFIC FUNCTIONS ─────────────────────────────────────────────────
 
 /**
- * Fetches the user's role from Firestore via the Flask backend.
+ * Fetches the user's role from PostgreSQL via the Flask backend.
  * @returns {Promise<string>} User role ('user', 'expert', or 'admin')
  */
-async function getUserRoleFromFirestore() {
+async function getUserRoleFromPostgreSQL() {
   const stored = await chrome.storage.local.get([
     'suriin_user_uid', 'suriin_id_token'
   ]);
@@ -822,6 +864,8 @@ async function submitExpertConfirmedReport(data) {
   const now = new Date().toISOString();
 
   const payload = {
+    scan_snapshot: data.scanSnapshot || null,
+    conversation: data.conversation ? SuriinPrivacy.reportConversation(data.conversation) : null,
     text:         data.text || '',
     url:          data.url || '',
     risk_score:   data.riskScore || 0,
@@ -842,16 +886,14 @@ async function submitExpertConfirmedReport(data) {
     resolvedAt:   now,
     remediation_template: data.remediationTemplate || '',
     remediation_plan:     data.remediationPlan || '',
+    verdict_reason:       data.verdictReason || '',
     expert_notes:         data.expertNotes || '',
     ai_confidence:        Number(data.aiConfidence) || 0,
     trigger_tokens:       Array.isArray(data.triggerTokens) ? data.triggerTokens : [],
     matched_company:      data.matchedCompany || null
   };
 
-  console.log('[SuriinAI BG] Sending expert confirmed payload:', JSON.stringify({
-    ...payload,
-    text: (payload.text || '').substring(0, 60) + (payload.text?.length > 60 ? '…' : '')
-  }));
+  // Report contents are deliberately excluded from logs.
 
   const headers = { 'Content-Type': 'application/json' };
   if (stored.suriin_id_token) {
@@ -893,6 +935,8 @@ async function submitExpertVerifiedSafeReport(data) {
   const now = new Date().toISOString();
 
   const payload = {
+    scan_snapshot: data.scanSnapshot || null,
+    conversation: data.conversation ? SuriinPrivacy.reportConversation(data.conversation) : null,
     text:         data.text || '',
     url:          data.url || '',
     risk_score:   data.riskScore || 0,
@@ -918,10 +962,7 @@ async function submitExpertVerifiedSafeReport(data) {
     matched_company:      data.matchedCompany || null
   };
 
-  console.log('[SuriinAI BG] Sending expert verified-safe payload:', JSON.stringify({
-    ...payload,
-    text: (payload.text || '').substring(0, 60) + (payload.text?.length > 60 ? '\u2026' : '')
-  }));
+  // Report contents are deliberately excluded from logs.
 
   const headers = { 'Content-Type': 'application/json' };
   if (stored.suriin_id_token) {
@@ -963,6 +1004,8 @@ async function submitExpertInvestigation(data) {
   const now = new Date().toISOString();
 
   const payload = {
+    scan_snapshot: data.scanSnapshot || null,
+    conversation: data.conversation ? SuriinPrivacy.reportConversation(data.conversation) : null,
     text:         data.text || '',
     url:          data.url || '',
     risk_score:   data.riskScore || 0,
@@ -982,10 +1025,7 @@ async function submitExpertInvestigation(data) {
     matched_company: data.matchedCompany || null
   };
 
-  console.log('[SuriinAI BG] Sending expert investigation payload:', JSON.stringify({
-    ...payload,
-    text: (payload.text || '').substring(0, 60) + (payload.text?.length > 60 ? '…' : '')
-  }));
+  // Report contents are deliberately excluded from logs.
 
   const headers = { 'Content-Type': 'application/json' };
   if (stored.suriin_id_token) {

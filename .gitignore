@@ -1,0 +1,16 @@
+node_modules/
+.env
+.env.*
+!.env.example
+serviceAccountKey.json
+**/serviceAccountKey.json
+migration-summary.json
+__pycache__/
+*.pyc
+.test-dependencies/
+tmp/
+*.log
+.venv/
+venv/
+*.onnx
+*.pt

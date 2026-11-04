@@ -1,12 +1,16 @@
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
 <head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Suriin AI - Expert Scam Analytics Dashboard.">
-  <title>Suriin AI - Scam Analytics</title>
+  <meta name="description" content="Suriin AI - Expert My Analytics Dashboard.">
+  <title>Suriin AI - My Analytics</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/expert-analytics.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body>
   <div id="loading-overlay" class="loading-overlay">
@@ -16,7 +20,7 @@
   <div class="dashboard" id="dashboard-wrapper" style="display:none;">
     <header class="dashboard-header">
       <div class="header-brand">
-        <div class="header-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <span class="header-brand__name">Suriin AI</span>
         <span class="header-brand__role">Expert</span>
       </div>
@@ -103,7 +107,7 @@
             <span class="sidebar-link__icon">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             </span>
-            <span class="sidebar-link__text">Scam Analytics</span>
+            <span class="sidebar-link__text">My Analytics</span>
           </a>
           <div class="sidebar-divider"></div>
           <a href="/expert-settings" class="sidebar-link" id="nav-settings">
@@ -115,56 +119,33 @@
         </nav>
       </aside>
 
-      <main class="dashboard-main">
-        <h1 class="dashboard-title">My Performance</h1>
-        <p class="dashboard-subtitle">Your personal triage metrics and verdict analysis.</p>
-
-        <div class="stats-grid" style="margin-bottom: var(--space-xl);">
-          <div class="stat-card stat-card--investigating" id="card-avg-rt">
-            <div class="stat-card__label">Average Resolution Time</div>
-            <div class="stat-card__value" id="stat-analytics-avg-rt"><div class="skeleton-cell" style="width: 60px; height: 32px;"></div></div>
-          </div>
-          <div class="stat-card stat-card--resolved" id="card-corrective">
-            <div class="stat-card__label">Corrective Actions</div>
-            <div class="stat-card__value" id="stat-analytics-corrective"><div class="skeleton-cell" style="width: 60px; height: 32px;"></div></div>
-          </div>
-          <div class="stat-card stat-card--warning" id="card-complex-triage">
-            <div class="stat-card__label">Complex Triage</div>
-            <div class="stat-card__value" id="stat-analytics-complex"><div class="skeleton-cell" style="width: 60px; height: 32px;"></div></div>
-          </div>
+      <main class="dashboard-main expert-analytics">
+        <h1 class="dashboard-title">My Analytics</h1>
+        <p class="dashboard-subtitle">Your current workload, completed reviews, and recorded scan findings.</p>
+        <div class="ea-toolbar">
+          <label>Review period <select id="analytics-period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="all">All time</option></select></label>
+          <label class="ea-demo"><input type="checkbox" id="analytics-demo"> Include demo cases</label>
+          <span id="analytics-updated">Not yet loaded</span><button id="analytics-refresh" class="btn btn--ghost btn--sm">Refresh</button>
         </div>
-
-        <div class="charts-grid" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xl);">
-          <section class="chart-card">
-            <div class="chart-card__header">
-              <h3 class="chart-card__title">Expert Triage Impact</h3>
-              <span class="chart-card__subtitle">AI Confirmations vs Overrides vs Uncertainty</span>
-            </div>
-            <div class="chart-card__body" style="position: relative; height: 420px;">
-              <canvas id="analytics-triage-impact" aria-label="Triage impact stacked chart"></canvas>
-            </div>
-          </section>
-
-          <section class="chart-card">
-            <div class="chart-card__header">
-              <h3 class="chart-card__title">Threat Level Distribution</h3>
-              <span class="chart-card__subtitle">Your resolved cases: Safe vs Warning vs Critical/Scam</span>
-            </div>
-            <div class="chart-card__body" style="position: relative; height: 420px;">
-              <canvas id="analytics-threat-bar-chart" aria-label="Threat level distribution chart"></canvas>
-            </div>
-          </section>
+        <p id="analytics-feedback" role="status" aria-live="polite">Loading analytics…</p>
+        <div id="analytics-content" aria-busy="true">
+        <div class="stats-grid"><div class="stat-card"><div class="stat-card__label">Active cases now</div><div class="stat-card__value" id="ea-active">—</div></div><div class="stat-card"><div class="stat-card__label">Resolved in period</div><div class="stat-card__value" id="ea-total">—</div></div><div class="stat-card"><div class="stat-card__label">Verified safe</div><div class="stat-card__value" id="ea-safe">—</div></div><div class="stat-card"><div class="stat-card__label">Confirmed threat</div><div class="stat-card__value" id="ea-threat">—</div></div></div><div class="ea-grid ea-summaries">
+          <section class="chart-card"><h2>Average review time</h2><strong id="ea-duration">—</strong><p id="ea-duration-detail">Latest claim to resolution.</p></section>
+          <section class="chart-card"><h2>AI–Expert agreement</h2><strong id="ea-agreement">—</strong><p id="ea-agreement-detail">No comparable reviews yet.</p><details><summary>Verdict changes and definitions</summary><p id="ea-changes"></p><p>Compares the recorded NLP warning decision with the final expert verdict on submitted reports. This is not overall model accuracy or probability calibration. For multiple assessments, any explicit NLP warning counts as a warning; a clear result requires all message checks to have completed without a warning. Missing or skipped checks are excluded.</p></details></section>
+        </div><div class="ea-grid"><section class="chart-card"><h2>Expert verdicts</h2><p>Final verdicts in the selected period.</p><div class="ea-chart"><canvas id="ea-chart-verdicts" role="img" aria-label="Expert verdicts"></canvas><p id="ea-empty-verdicts" class="ea-chart-empty"></p></div><details><summary>View counts</summary><ul id="ea-counts-verdicts"></ul></details></section><section class="chart-card"><h2>Original risk bands</h2><p>Recorded combined risk bands; not expert verdicts.</p><div class="ea-chart"><canvas id="ea-chart-risk" role="img" aria-label="Original risk bands"></canvas><p id="ea-empty-risk" class="ea-chart-empty"></p></div><details><summary>View counts</summary><ul id="ea-counts-risk"></ul></details></section><section class="chart-card"><h2>Scam categories</h2><p id="ea-category-description">Suspected categories from the submitted scan.</p><label class="ea-category">Category source <select id="analytics-category-source"><option value="suspected">Model-suspected · all reviewed cases</option><option value="confirmed">Expert-recorded · confirmed threats only</option></select></label><div class="ea-chart"><canvas id="ea-chart-categories" role="img" aria-label="Scam categories"></canvas><p id="ea-empty-categories" class="ea-chart-empty"></p></div><details><summary>View counts</summary><ul id="ea-counts-categories"></ul></details></section><section class="chart-card"><h2>Model-suggested tactics</h2><p>Cases with each recorded tactic; a case may appear in several bars.</p><div class="ea-chart"><canvas id="ea-chart-tactics" role="img" aria-label="Model-suggested tactics"></canvas><p id="ea-empty-tactics" class="ea-chart-empty"></p></div><details><summary>View counts</summary><ul id="ea-counts-tactics"></ul></details></section></div><section class="chart-card ea-checks"><h2>Recorded scan checks</h2><p>Reviewed cases in this period. Each case is counted once per check. Unavailable takes precedence; mixed skipped/completed checks are shown as not fully checked.</p>
+        <div class="expert-table-scroll"><table class="reports-table"><thead><tr><th>Check</th><th>Completed</th><th>No eligible links</th><th>Unavailable</th><th>Not fully checked</th><th>Not recorded</th></tr></thead><tbody id="ea-check-rows"></tbody></table></div><p id="ea-registry"></p><p class="ea-note">Registry counts are cases with recorded matches. Registration does not establish that a sender or offer is legitimate.</p></section>
+        <div class="ea-links"><a href="/expert-dashboard">Open active triage →</a><a href="/expert-resolved">View closed cases →</a></div>
         </div>
       </main>
     </div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
+  <script src="/static/js/expert-analytics-metrics.js"></script>
   <script src="/static/js/expert-analytics.js"></script>
 
   <script>
@@ -191,18 +172,18 @@
 
     if (logoutBtn) {
       logoutBtn.addEventListener('click', () => {
-        firebase.auth().signOut().then(() => {
+        window.suriinSession.signOut().then(() => {
           window.location.href = '/';
         });
       });
     }
 
     // Populate avatar dropdown user info
-    firebase.auth().onAuthStateChanged((user) => {
+    window.suriinSession.observe((user) => {
       if (user) {
         const userInfoEl = document.getElementById('avatar-dropdown-user-info');
         if (userInfoEl) {
-          userInfoEl.innerHTML = `<strong>${user.email}</strong><br><small style="color: var(--clr-text-muted);">Expert Reviewer</small>`;
+          userInfoEl.textContent = `${user.email} · Expert`;
         }
         document.getElementById('user-email').textContent = user.email;
         // Set avatar

@@ -27,10 +27,14 @@ window.addEventListener('suriin:auth-ready', (e) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 async function initAdminSettings(user, role) {
-  const db = window.__suriinFirestore;
+  // Auth also fires after reauthentication and user metadata updates.
+  if (window.__settingsOwner === user.id) return;
+  if (window.__settingsOwner) { window.location.reload(); return; }
+  window.__settingsOwner = user.id;
+  const db = window.__suriinRecords;
 
   // ── Setup tab navigation ─────────────────────────────────────────────────
-  setupTabNavigation();
+
 
   // ── Populate account info ─────────────────────────────────────────────────
   const emailEl = document.getElementById('settings-email');
@@ -40,19 +44,20 @@ async function initAdminSettings(user, role) {
 
   if (emailEl) emailEl.textContent = user.email || '—';
 
-  // Pre-fill display name from Firebase Auth
+  // Pre-fill display name from Supabase Auth
   if (displayNameInput) displayNameInput.value = user.displayName || '';
 
-  // ── Setup form handlers (don't block on Firestore) ──────────────────────
+  // ── Setup form handlers (don't block on PostgreSQL) ──────────────────────
   setupProfilePicture(user);
   setupUpdateProfileForm(user, db);
   setupChangePasswordForm(user);
   setupThemeToggle(user, db);
-  setupSystemConfig(db, user.uid);
+  setupSystemConfig(db, user.id);
 
-  // Fetch timestamps + profile fields from Firestore
+
+  // Fetch timestamps + profile fields from PostgreSQL
   if (db) {
-    db.collection('Users').doc(user.uid).get()
+    db.table('users').record(user.id).get()
       .then((userDoc) => {
         if (userDoc.exists) {
           const data = userDoc.data();
@@ -75,29 +80,6 @@ async function initAdminSettings(user, role) {
 //  TAB NAVIGATION
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function setupTabNavigation() {
-  const tabAccount = document.getElementById('tab-account');
-  const tabSystem = document.getElementById('tab-system');
-  const contentAccount = document.getElementById('tab-content-account');
-  const contentSystem = document.getElementById('tab-content-system');
-
-  if (!tabAccount || !tabSystem || !contentAccount || !contentSystem) return;
-
-  tabAccount.addEventListener('click', () => {
-    tabAccount.classList.add('auth-tab--active');
-    tabSystem.classList.remove('auth-tab--active');
-    contentAccount.style.display = 'block';
-    contentSystem.style.display = 'none';
-  });
-
-  tabSystem.addEventListener('click', () => {
-    tabSystem.classList.add('auth-tab--active');
-    tabAccount.classList.remove('auth-tab--active');
-    contentSystem.style.display = 'block';
-    contentAccount.style.display = 'none';
-  });
-}
-
 // ═══════════════════════════════════════════════════════════════════════════════
 //  PROFILE PICTURE
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -111,7 +93,7 @@ function setupProfilePicture(user) {
 
   if (!picAvatar || !picInput) return;
 
-  const db = window.__suriinFirestore;
+  const db = window.__suriinRecords;
 
   function getInitials() {
     return (user.displayName || user.email || 'U')
@@ -119,9 +101,11 @@ function setupProfilePicture(user) {
   }
 
   function applyPhoto(dataUrl) {
-    const imgTag = `<img src="${dataUrl}" alt="Profile photo">`;
-    picAvatar.innerHTML = imgTag;
-    if (navAvatar) navAvatar.innerHTML = imgTag;
+    const image = document.createElement('img');
+    image.src = dataUrl;
+    image.alt = 'Profile photo';
+    picAvatar.replaceChildren(image);
+    if (navAvatar) navAvatar.replaceChildren(image.cloneNode());
     if (removeBtn) removeBtn.style.display = '';
   }
 
@@ -168,7 +152,7 @@ function setupProfilePicture(user) {
   // Show initials immediately
   picAvatar.textContent = getInitials();
 
-  const avatarCacheKey = `suriin_avatar_${user.uid}`;
+  const avatarCacheKey = `suriin_avatar_${user.id}`;
 
   // Try sessionStorage cache
   let resolved = false;
@@ -192,17 +176,17 @@ function setupProfilePicture(user) {
     } catch (e) {}
   }
 
-  // Fetch from Firestore
+  // Fetch from PostgreSQL
   if (db) {
-    db.collection('Users').doc(user.uid).get()
+    db.table('users').record(user.id).get()
       .then((doc) => {
         const savedPhoto = doc.exists ? doc.data().photoURL : null;
         if (savedPhoto) {
           try { sessionStorage.setItem(avatarCacheKey, savedPhoto); } catch (e) {}
           applyPhoto(savedPhoto);
-        } else if (!resolved) {
-          picAvatar.textContent = getInitials();
-          if (removeBtn) removeBtn.style.display = 'none';
+        } else {
+          try { sessionStorage.removeItem(avatarCacheKey); } catch (_) {}
+          clearPhoto();
         }
       })
       .catch(() => {});
@@ -221,8 +205,8 @@ function setupProfilePicture(user) {
       showAdminToast('Please select an image file (JPG, PNG, GIF).', 'error');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      showAdminToast('Image must be smaller than 5 MB.', 'error');
+    if (file.size > 2 * 1024 * 1024) {
+      showAdminToast('Image must be 2 MB or smaller.', 'error');
       return;
     }
     if (!db) {
@@ -234,8 +218,8 @@ function setupProfilePicture(user) {
 
     try {
       const compressed = await compressImage(file);
-      await db.collection('Users').doc(user.uid).update({ photoURL: compressed });
-      try { sessionStorage.setItem(`suriin_avatar_${user.uid}`, compressed); } catch (e) {}
+      await db.table('users').record(user.id).update({ photoURL: compressed });
+      try { sessionStorage.setItem(`suriin_avatar_${user.id}`, compressed); } catch (e) {}
       applyPhoto(compressed);
       showAdminToast('Profile picture updated!', 'success');
     } catch (err) {
@@ -249,8 +233,8 @@ function setupProfilePicture(user) {
       if (!db) return;
       removeBtn.disabled = true;
       try {
-        await db.collection('Users').doc(user.uid).update({ photoURL: null });
-        try { sessionStorage.removeItem(`suriin_avatar_${user.uid}`); } catch (e) {}
+        await db.table('users').record(user.id).update({ photoURL: null });
+        try { sessionStorage.removeItem(`suriin_avatar_${user.id}`); } catch (e) {}
         clearPhoto();
         showAdminToast('Profile picture removed.', 'info');
       } catch (err) {
@@ -289,17 +273,12 @@ function setupUpdateProfileForm(user, db) {
     btn.disabled = true;
 
     try {
-      await user.updateProfile({ displayName: newName });
-      if (db) {
-        const updates = { displayName: newName };
-        if (firstName) updates.firstName = firstName;
-        if (lastName)  updates.lastName  = lastName;
-        if (phone)     updates.phone     = phone;
-        await db.collection('Users').doc(user.uid).update(updates);
-      }
+      if (!db) throw new Error('Account service unavailable. Please refresh and retry.');
+      await db.table('users').record(user.id).update({ displayName: newName, firstName, lastName, phone });
+      await window.suriinSession.updateProfile({ displayName: newName });
 
       const avatarEl = document.getElementById('user-avatar');
-      if (avatarEl) avatarEl.textContent = newName.substring(0, 2).toUpperCase();
+      if (avatarEl && !avatarEl.querySelector('img')) avatarEl.textContent = newName.substring(0, 2).toUpperCase();
 
       showAdminToast('Profile updated successfully!', 'success');
     } catch (err) {
@@ -356,13 +335,8 @@ function setupChangePasswordForm(user) {
     btn.disabled = true;
 
     try {
-      const credential = firebase.auth.EmailAuthProvider.credential(
-        user.email,
-        currentPassword
-      );
-
-      await user.reauthenticateWithCredential(credential);
-      await user.updatePassword(newPassword);
+      await window.suriinSession.signIn(user.email, currentPassword);
+      await window.suriinSession.updatePassword(newPassword);
 
       currentPwInput.value = '';
       newPwInput.value = '';
@@ -395,171 +369,51 @@ function setupChangePasswordForm(user) {
 //  THEME TOGGLE
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function setupThemeToggle(user, db) {
-  const themeToggle = document.getElementById('theme-toggle');
-  const themeWrapper = document.getElementById('theme-toggle-wrapper');
-
-  if (!themeToggle) return;
-
-  // Load saved preference
-  const savedTheme = localStorage.getItem('suriin_theme') || 'light';
-  themeToggle.checked = savedTheme === 'dark';
-  applyTheme(savedTheme);
-
-  // Wrapper click handler
-  if (themeWrapper) {
-    themeWrapper.addEventListener('click', (e) => {
-      e.preventDefault();
-      themeToggle.checked = !themeToggle.checked;
-      themeToggle.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-  }
-
-  themeToggle.addEventListener('change', async (e) => {
-    const isDark = e.target.checked;
-    const theme = isDark ? 'dark' : 'light';
-    applyTheme(theme);
-    localStorage.setItem('suriin_theme', theme);
-    showAdminToast(`${isDark ? 'Dark' : 'Light'} mode enabled`, 'success');
-  });
-}
-
-function applyTheme(theme) {
-  if (theme === 'dark') {
-    document.documentElement.classList.add('dark-theme');
-  } else {
-    document.documentElement.classList.remove('dark-theme');
-  }
+function setupThemeToggle() {
+  // The shared controller binds this control before authentication completes.
+  const input = document.getElementById('theme-toggle');
+  if (input && window.SuriinTheme) input.checked = window.SuriinTheme.get() === 'dark';
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  SYSTEM CONFIGURATION
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function setupSystemConfig(db, adminUid) {
-  if (!db) return;
-
-  const maintenanceToggle = document.getElementById('maintenance-toggle');
-  const maintenanceWrapper = document.getElementById('maintenance-toggle-wrapper');
-  const registrationToggle = document.getElementById('registration-toggle');
-  const registrationWrapper = document.getElementById('registration-toggle-wrapper');
-  const aiThresholdSlider = document.getElementById('ai-threshold-slider');
-  const aiThresholdValue = document.getElementById('ai-threshold-value');
-  const lastUpdatedEl = document.getElementById('system-config-updated');
-
-  const configRef = db.collection('system_config').doc('global_settings');
-
-  // Debounce helper
-  function debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-      const later = () => {
-        clearTimeout(timeout);
-        func(...args);
-      };
-      clearTimeout(timeout);
-      timeout = setTimeout(later, wait);
-    };
-  }
-
-  // Save config to Firestore
-  const saveConfig = debounce(async (updates) => {
+async function setupSystemConfig(db, adminUid) {
+  if (!db || window.__platformSettingsBound) return;
+  window.__platformSettingsBound = true;
+  const fields = {maintenanceMode:'maintenance-toggle',acceptNewRegistrations:'registration-toggle',aiConfidenceThreshold:'ai-threshold-slider',autoThreatTelemetry:'telemetry-toggle'};
+  const defaults = {maintenanceMode:false,acceptNewRegistrations:true,aiConfidenceThreshold:75,autoThreatTelemetry:true};
+  const ref = db.table('system_config').record('global_settings');
+  let saved = {...defaults};
+  let exists = false;
+  const controls = Object.values(fields).map(id=>document.getElementById(id));
+  const paint = () => {
+    for (const [key,id] of Object.entries(fields)) { const input=document.getElementById(id); if(key==='aiConfidenceThreshold')input.value=saved[key];else input.checked=saved[key]; }
+    document.getElementById('ai-threshold-value').textContent=saved.aiConfidenceThreshold+'%';
+    document.getElementById('system-config-updated').textContent=formatSettingsDate(saved.updatedAt);
+  };
+  controls.forEach(c=>c.disabled=true);
+  try {const doc=await ref.get();exists=doc.exists;if(exists)saved={...defaults,...doc.data()};paint();controls.forEach(c=>c.disabled=false);}
+  catch {showAdminToast('Configuration unavailable. Refresh to try again.','error');return;}
+  document.getElementById('ai-threshold-slider').oninput=e=>document.getElementById('ai-threshold-value').textContent=e.target.value+'%';
+  for(const [key,id] of Object.entries(fields)) document.getElementById(id).onchange=async e=>{
+    const value=key==='aiConfidenceThreshold'?Number(e.target.value):e.target.checked;
+    controls.forEach(c=>c.disabled=true);
     try {
-      await configRef.update({
-        ...updates,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedBy: adminUid
-      });
-      showAdminToast('System configuration saved', 'success');
-    } catch (err) {
-      console.error('[SuriinAI AdminSettings] Error saving config:', err);
-      showAdminToast('Failed to save configuration', 'error');
-    }
-  }, 500);
-
-  // Load current config
-  configRef.get()
-    .then((doc) => {
-      if (doc.exists) {
-        const data = doc.data();
-
-        // Maintenance mode
-        if (maintenanceToggle) {
-          maintenanceToggle.checked = data.maintenanceMode || false;
-        }
-
-        // Accept new registrations
-        if (registrationToggle) {
-          registrationToggle.checked = data.acceptNewRegistrations !== false; // default true
-        }
-
-        // AI threshold
-        if (aiThresholdSlider) {
-          const threshold = data.aiConfidenceThreshold !== undefined ? data.aiConfidenceThreshold : 75;
-          aiThresholdSlider.value = threshold;
-          if (aiThresholdValue) aiThresholdValue.textContent = `${threshold}%`;
-        }
-
-        // Last updated
-        if (lastUpdatedEl && data.updatedAt) {
-          lastUpdatedEl.textContent = formatSettingsDate(data.updatedAt);
-        }
+      const patch = { [key]: value, updatedAt: new Date().toISOString(), updatedBy: adminUid };
+      if (exists) {
+        await ref.update(patch);
       } else {
-        // Document doesn't exist - create with defaults
-        configRef.set({
-          maintenanceMode: false,
-          acceptNewRegistrations: true,
-          aiConfidenceThreshold: 75,
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedBy: adminUid
-        });
+        await ref.upsert({ ...defaults, ...patch });
+        exists = true;
       }
-    })
-    .catch((err) => {
-      console.error('[SuriinAI AdminSettings] Error loading config:', err);
-    });
-
-  // Toggle click handlers
-  if (maintenanceWrapper) {
-    maintenanceWrapper.addEventListener('click', (e) => {
-      e.preventDefault();
-      maintenanceToggle.checked = !maintenanceToggle.checked;
-      maintenanceToggle.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-  }
-
-  if (registrationWrapper) {
-    registrationWrapper.addEventListener('click', (e) => {
-      e.preventDefault();
-      registrationToggle.checked = !registrationToggle.checked;
-      registrationToggle.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-  }
-
-  // Change handlers
-  if (maintenanceToggle) {
-    maintenanceToggle.addEventListener('change', (e) => {
-      saveConfig({ maintenanceMode: e.target.checked });
-    });
-  }
-
-  if (registrationToggle) {
-    registrationToggle.addEventListener('change', (e) => {
-      saveConfig({ acceptNewRegistrations: e.target.checked });
-    });
-  }
-
-  if (aiThresholdSlider) {
-    aiThresholdSlider.addEventListener('input', (e) => {
-      const value = parseInt(e.target.value, 10);
-      if (aiThresholdValue) aiThresholdValue.textContent = `${value}%`;
-    });
-
-    aiThresholdSlider.addEventListener('change', (e) => {
-      const value = parseInt(e.target.value, 10);
-      saveConfig({ aiConfidenceThreshold: value });
-    });
-  }
+      saved = { ...saved, ...patch };
+      showAdminToast('Saved', 'success');
+    }
+    catch {showAdminToast('Could not save configuration. Your change was reverted.','error');}
+    finally {paint();controls.forEach(c=>c.disabled=false);}
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

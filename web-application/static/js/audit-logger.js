@@ -1,5 +1,5 @@
 /**
- * audit-logger.js — Shared utility for writing audit log entries to Firestore.
+ * audit-logger.js — Shared utility for writing audit log entries to PostgreSQL.
  * Used by both Admin and Expert workflows to track system-altering actions.
  */
 
@@ -17,11 +17,11 @@
  * @returns {Promise<string|null>} - Document ID if successful, null otherwise
  */
 async function logAuditEvent({ action, targetId, targetType, details, metadata = {} }) {
-	const db = window.__suriinFirestore;
+	const db = window.__suriinRecords;
 	const auth = window.__suriinAuth;
 
 	if (!db) {
-		console.error('[AuditLogger] Firestore not available');
+		console.error('[AuditLogger] PostgreSQL not available');
 		return null;
 	}
 
@@ -33,9 +33,9 @@ async function logAuditEvent({ action, targetId, targetType, details, metadata =
 	const user = auth.user;
 
 	try {
-		const docRef = await db.collection('audit_logs').add({
-			timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-			actorId: user.uid,
+		const docRef = await db.table('audit_logs').insert({
+			timestamp: new Date().toISOString(),
+			actorId: user.id,
 			actorEmail: user.email || 'unknown',
 			actorRole: auth.role || 'unknown',
 			action: action,

@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Suriin AI — Real-time scam detection system. Log in to access your dashboard.">
   <title>Suriin AI — Login</title>
   <link rel="stylesheet" href="/static/css/style.css">
   <link rel="stylesheet" href="/static/css/auth-layout.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body class="auth-page">
 
@@ -19,8 +22,9 @@
 
   <main class="login-wrapper" style="display:none;" id="login-wrapper">
     <div class="auth-shell">
+      <div class="auth-theme-control" data-theme-host></div>
       <aside class="auth-story" aria-labelledby="auth-story-title">
-        <div class="auth-story__brand"><span aria-hidden="true">◈</span> Suriin AI</div>
+        <a class="auth-story__brand" href="/" aria-label="Suriin AI home"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""> Suriin AI</a>
         <div class="auth-story__content">
           <p class="auth-eyebrow">Real-time scam detection</p>
           <h2 id="auth-story-title">A second look.<br><span>A safer decision.</span></h2>
@@ -43,7 +47,7 @@
       <div class="auth-form-panel">
       <!-- Brand -->
       <div class="login-brand">
-        <div class="login-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="login-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <h1 class="login-brand__title">Suriin AI</h1>
         <p class="login-brand__subtitle">Real-Time Scam Detection</p>
       </div>
@@ -190,6 +194,12 @@
           <span class="field-error-msg" id="signup-confirm-error"></span>
         </div>
 
+        <div class="signup-consent">
+          <label for="signup-privacy-consent"><input type="checkbox" id="signup-privacy-consent" aria-required="true">
+            <span>I have read the <a href="/privacy" id="signup-privacy-link" aria-haspopup="dialog">Privacy Policy</a> and agree to the account and report processing described in the agreement.</span>
+          </label>
+          <p>Email alerts are optional and can be enabled separately in Settings.</p>
+        </div>
         <button type="submit" id="signup-btn" class="btn btn--primary btn--full">
           <span class="spinner"></span>
           <span class="btn-text">Create Account</span>
@@ -212,7 +222,7 @@
         </svg>
         <span class="btn-text">Continue with Google</span>
       </button>
-      <p class="auth-policy">Learn how we handle your information in our <a href="/privacy">Privacy Policy</a>.</p>
+      <p class="auth-policy">Read our <a href="/privacy" data-privacy-dialog aria-haspopup="dialog">Privacy Policy</a> and <a href="/terms">Terms and Conditions</a>.</p>
       </div>
     </section>
     </div>
@@ -281,9 +291,9 @@
   </main>
 
   <!-- Privacy Policy Agreement Modal (MUST be outside main to be visible when main is hidden) -->
-  <div id="privacy-agreement-modal" class="modal--hidden" role="dialog" aria-labelledby="privacy-modal-title">
+  <div id="privacy-agreement-modal" class="modal--hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
     <div class="modal__backdrop"></div>
-    <div class="modal__content" style="max-width: 600px; max-height: 80vh; overflow-y: auto;">
+    <div class="modal__content" style="max-width: 600px; max-height: 85vh;">
       <div class="modal__header">
         <h2 id="privacy-modal-title" class="modal__title">Privacy Policy & Data Agreement</h2>
         <button type="button" class="modal__close" id="privacy-modal-close" aria-label="Close modal">
@@ -292,35 +302,42 @@
       </div>
 
       <div class="modal__body" style="padding: 20px;">
+        <p id="privacy-required-message" role="alert" hidden>Please agree to the Privacy Policy before creating an account.</p>
         <p><strong>Before you continue, please review our Privacy Policy:</strong></p>
-        <ul style="font-size: 13px; line-height: 1.6; margin: 15px 0;">
-          <li>✓ Your data is protected under RA 10173 (Data Privacy Act of 2012)</li>
-          <li>✓ You control your information and can request deletion anytime</li>
-          <li>✓ We only collect data necessary for scam detection</li>
-          <li>✓ Your scanned content is processed securely and not stored without consent</li>
-          <li>✓ We never sell or share your personal information</li>
+        <ul class="privacy-list">
+          <li>Account details are used to provide access and manage your profile.</li>
+          <li>Submitted reports can contain text, links, images, and personal information. Authorized experts and administrators can review relevant records.</li>
+          <li>Supabase provides account and database services. Enabled email alerts are processed by our mail provider.</li>
+          <li>Account deletion removes your account and detaches reports; evidence may remain. Do not submit unnecessary sensitive information.</li>
         </ul>
-        <p style="font-size: 12px; color: #666; margin-top: 20px;">
-          Read our full <a href="/privacy" target="_blank" rel="noopener noreferrer" style="color: #6C63FF;">Privacy Policy</a> for complete details.
-        </p>
+        <p>By choosing Agree and continue, I agree to the processing of my account details to provide access and of reports I choose to submit for scam assessment and expert review. Optional notification choices remain separate. This does not authorize unrelated marketing or identifiable model-training uses.</p>
+        <details class="consent-document"><summary>Read the full Privacy Policy</summary>{% include 'partials/privacy-content.html' %}</details>
+        <details class="consent-document"><summary>Read the Terms and Conditions</summary>{% include 'partials/terms-content.html' %}</details>
+        <p>By choosing <strong>Agree and continue</strong>, I also accept the Terms and Conditions for using Suriin AI.</p>
       </div>
 
-      <div class="modal__footer" style="padding: 20px; border-top: 1px solid #eee; display: flex; gap: 10px;">
+      <div class="modal__footer" style="padding: 20px; border-top: 1px solid var(--clr-border); display: flex; gap: 10px;">
         <button type="button" id="privacy-decline-btn" class="btn btn--secondary btn--full">
-          Decline & Exit
+          Cancel
         </button>
         <button type="button" id="privacy-agree-btn" class="btn btn--primary btn--full">
-          I Agree & Continue
+          Agree and continue
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Firebase SDK (Compat) -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <!-- Shared Supabase client and authentication runtime -->
+  <script>
+    // The SDK consumes the return URL during initialization.
+    const authQuery = new URLSearchParams(location.search);
+    const authFragment = new URLSearchParams(location.hash.slice(1));
+    window.suriinOAuthReturn = !authQuery.has('error') && !authFragment.has('error') &&
+      (authQuery.has('code') || authFragment.has('access_token'));
+    window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
 
-  <script src="/static/js/auth.js"></script>
+  <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
 </body>
 </html>

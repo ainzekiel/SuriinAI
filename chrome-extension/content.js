@@ -25,11 +25,28 @@
 // Module-level variable to store role captured from auth events
 // This allows sharing role info between monitorWebAppAuth and GET_WEBAPP_AUTH_STATE handler
 let __suriinCapturedRole = null;
+const isAuthPage = window.top === window && SuriinWebOrigins.includes(location.origin);
+
+function sendAuthCredentialsSafely(credentials) {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.id) return;
+    chrome.runtime.sendMessage({action:'STORE_AUTH_CREDENTIALS', ...credentials}, () => {
+      try { void chrome.runtime.lastError; } catch { /* Reloaded during delivery. */ }
+    });
+  } catch { /* An old page listener can outlive an extension reload. */ }
+}
+
+window.addEventListener('suriin:signed-out', () => {
+  if (!isAuthPage) return;
+  __suriinCapturedRole = null;
+  sendAuthCredentialsSafely({uid:'', email:'', idToken:'', role:'user'});
+});
 
 // ── MODULE-LEVEL EVENT LISTENERS ───────────────────────────────────────────
 // Set up listeners immediately to catch events that fire during page load
 // These run before initContentScript() to ensure we don't miss early events
 (function setupEarlyEventListeners() {
+  if (!isAuthPage) return;
   // Listen for suriin:auth-ready event — capture role immediately
   window.addEventListener('suriin:auth-ready', (e) => {
     const { role } = e.detail || {};
@@ -38,7 +55,7 @@ let __suriinCapturedRole = null;
       console.log(`[SuriinAI Content] ✓ [EARLY] Captured role from auth-ready: ${role}`);
       // Immediately update storage so it's available for popup.js
       if (typeof chrome !== 'undefined' && chrome.storage) {
-        chrome.storage.local.set({ suriin_user_role: role });
+        try { if (chrome.runtime?.id) chrome.storage.local.set({ suriin_user_role: role }, () => { void chrome.runtime.lastError; }); } catch { /* stale content script after extension reload */ }
       }
     }
   });
@@ -50,7 +67,7 @@ let __suriinCapturedRole = null;
       __suriinCapturedRole = role;
       console.log(`[SuriinAI Content] ✓ [EARLY] Captured role from role-changed: ${role}`);
       if (typeof chrome !== 'undefined' && chrome.storage) {
-        chrome.storage.local.set({ suriin_user_role: role });
+        try { if (chrome.runtime?.id) chrome.storage.local.set({ suriin_user_role: role }, () => { void chrome.runtime.lastError; }); } catch { /* stale content script after extension reload */ }
       }
     }
   });
@@ -62,15 +79,11 @@ let __suriinCapturedRole = null;
       __suriinCapturedRole = role;
       console.log(`[SuriinAI Content] ✓ [EARLY] Captured role from credentials-ready: ${role}`);
       if (typeof chrome !== 'undefined' && chrome.storage) {
-        chrome.storage.local.set({ suriin_user_role: role });
+        try { if (chrome.runtime?.id) chrome.storage.local.set({ suriin_user_role: role }, () => { void chrome.runtime.lastError; }); } catch { /* stale content script after extension reload */ }
       }
     }
-    if (uid && idToken && typeof chrome !== 'undefined' && chrome.runtime) {
-      chrome.runtime.sendMessage(
-        { action: 'STORE_AUTH_CREDENTIALS', uid, email: email || '', idToken, role },
-        () => {}
-      );
-    }
+    if (uid && idToken) sendAuthCredentialsSafely({uid, email:email || '', idToken, role});
+
   });
 })();
 
@@ -88,39 +101,180 @@ if (!window.__suriinAILoaded) {
  * Also monitors the web app's authentication status and syncs with chrome.storage.
  */
 function initContentScript() {
-  console.log('[SuriinAI] Content script initialized on:', window.location.href);
+  console.log('[SuriinAI] Content script initialized');
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.action === 'START_AUTO_SCAN' || message?.action === 'STOP_AUTO_SCAN') {
       _clearSuriinScanUi({ clearQueue: true });
     }
-    // Always return true when using async sendResponse so the channel stays open
-    let responded = false;
-    const safeSendResponse = (payload) => {
-      if (responded) return;
-      responded = true;
-      try {
-        sendResponse(payload);
-      } catch { }
-    };
-    Promise.resolve(handleMessage(message, safeSendResponse)).catch((e) => {
-      safeSendResponse({ success: false, error: e?.message || String(e) });
-    });
-    return true;
+
+    // Synchronous handling - sendResponse must be called immediately on every path
+    try {
+      switch (message.action) {
+        case 'EXTRACT_TEXT': {
+          const text = extractText(message.mode || 'highlight');
+          sendResponse({
+            success: true,
+            text,
+            charCount: text.length,
+            wordCount: text.trim().split(/\s+/).filter(Boolean).length,
+            sourceUrl: window.location.href,
+            pageTitle: document.title
+          });
+          break;
+        }
+
+        case 'PING': {
+          sendResponse({ success: true, ready: true });
+          break;
+        }
+
+        case 'GET_WEBAPP_AUTH_STATE': {
+          const isAuth = computeWebAppAuthState();
+          let uid = '';
+          let role = 'user';
+          try {
+            uid = sessionStorage.getItem('suriin_cached_uid') || '';
+            role = sessionStorage.getItem('suriin_cached_role') || 'user';
+            if (!role || role === 'user') {
+              if (uid) {
+                const profileRaw = sessionStorage.getItem(`suriin_profile_${uid}`);
+                if (profileRaw) {
+                  const parsed = JSON.parse(profileRaw);
+                  if (parsed && parsed.role) role = parsed.role;
+                }
+              }
+            }
+          } catch (e) {}
+          if (__suriinCapturedRole) {
+            role = __suriinCapturedRole;
+          }
+          sendResponse({
+            success: true,
+            isAuthenticated: isAuth,
+            uid,
+            role,
+            currentPage: window.location.pathname
+          });
+          break;
+        }
+
+        case 'SCAN_PAGE_AUTO': {
+          chrome.storage.local.get('suriin_auto_scan_enabled', (stored) => {
+            if (stored.suriin_auto_scan_enabled === true) startAutoScanObserver();
+            else stopAutoScanObserver();
+            sendResponse({ success: true, active: _autoScanObserverActive });
+          });
+          return true;
+        }
+
+        case 'SCAN_CURRENT_CHAT': {
+          const onlyVisible = message.opts?.onlyVisible !== false;
+          const threads = getActiveChatThreads({ onlyVisible });
+          resetSuriinScanState(threads);
+          // Two-phase pattern: acknowledge immediately, store results via chrome.storage
+          const scanId = `scan_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+          // Start scan asynchronously (fire and forget)
+          _runChatScanAsync(scanId, message).catch(err => {
+            console.error('[SuriinAI] Chat scan failed');
+            chrome.runtime.sendMessage({action:'STORE_ANONYMOUS_SCAN_RESULT',scanId,
+              result:{success:false,error:'Chat scan failed. Please try again.'}});
+
+          });
+
+          // Return scanId immediately - popup will poll for results
+          sendResponse({
+            success: true,
+            scanId,
+            status: 'started',
+            message: 'Chat scan started. Use scanId to poll for results.'
+          });
+          break;
+        }
+
+        case 'GET_SCAN_RESULT': {
+          // Poll for scan results by scanId
+          const scanId = message.scanId;
+          if (!scanId) {
+            sendResponse({ success: false, error: 'No scanId provided' });
+            break;
+          }
+
+          chrome.runtime.sendMessage({action:'GET_ANONYMOUS_SCAN_RESULT',scanId}, response => {
+            sendResponse(response || {success:false,status:'pending'});
+          });
+          return true; // Async: need to wait for storage.get
+        }
+
+        case 'REDACT_CONVERSATION_REPORT': {
+          const current = isCurrentAnonymousChat(message.scanToken);
+          const payload = current && _manualRedact && message.scanToken === _manualConversationToken
+            ? SuriinPrivacy.cleanTree(message.payload, _manualRedact)
+            : SuriinAutoConversation.redactReport(message.scanToken, message.payload);
+          sendResponse(payload ? {success:true,payload} : {success:false});
+          break;
+        }
+        case 'CHECK_ANONYMOUS_CHAT': {
+          sendResponse({current:isCurrentAnonymousChat(message.scanToken)});
+          break;
+        }
+        case 'HIGHLIGHT_CONVERSATION_EVIDENCE': {
+          const highlighted = highlightConversationEvidence(message.localRef, message.scanToken);
+          sendResponse({success:true, highlighted});
+          break;
+        }
+        case 'APPLY_CHAT_HIGHLIGHTS': {
+          try {
+            applyChatHighlightMarks(message.marks);
+            sendResponse({ success: true });
+          } catch (e) {
+            sendResponse({ success: false, error: e?.message || String(e) });
+          }
+          break;
+        }
+
+        case 'HIGHLIGHT_RISK': {
+          try {
+            if (message.results && Array.isArray(message.results)) {
+              message.results.forEach(r => {
+                if (r.status !== 'safe') {
+                  highlightAndInjectUI(r.matchedText, r);
+                }
+              });
+            }
+            sendResponse({ success: true });
+          } catch (e) {
+            sendResponse({ success: false, error: e?.message || String(e) });
+          }
+          break;
+        }
+
+        case 'CLEAR_SCAN_UI': {
+          try {
+            _clearSuriinScanUi({ clearQueue: true });
+            sendResponse({ success: true });
+          } catch (e) {
+            sendResponse({ success: false, error: e?.message || String(e) });
+          }
+          break;
+        }
+
+        default:
+          sendResponse({ success: false, error: `Unknown action: ${message.action}` });
+      }
+    } catch (e) {
+      console.error('[SuriinAI] Message handler error:', e);
+      sendResponse({ success: false, error: e?.message || String(e) });
+    }
+
+    // Return undefined for synchronous handling (only GET_SCAN_RESULT returns true)
   });
 
   // ── Monitor Web App Authentication ──────────────────────────────────────────
   // If this content script is running on the web app (127.0.0.1:5000 or localhost),
   // monitor the auth state and sync to chrome.storage
-  const isWebApp = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
-    (window.location.port === '5000' || window.location.port === '5500' || window.location.port === '');
-  console.log('[SuriinAI Content] Page detected:', {
-    hostname: window.location.hostname,
-    port: window.location.port,
-    isWebApp: isWebApp,
-    url: window.location.href
-  });
-  if (isWebApp) {
+  if (isAuthPage) {
     monitorWebAppAuth();
   }
 
@@ -138,19 +292,46 @@ function initContentScript() {
 
 function extractCurrentChatSnapshot(opts = {}) {
   const onlyVisible = opts.onlyVisible !== false;
-  const limitPerThread = Number.isFinite(opts.limitPerThread) ? Math.max(1, Math.floor(opts.limitPerThread)) : 50;
 
-  const threads = getActiveChatThreads({ onlyVisible });
-  if (!threads.length) return '';
+  // Primary selectors for chat text as requested
+  const primarySelectors = [
+    'div[dir="auto"]',
+    '.x1gslo9b',
+    'div[data-testid="message-text"]'
+  ];
 
   const parts = [];
-  for (const threadEl of threads) {
-    const bubbles = getChatBubblesInThread(threadEl, { onlyVisible, limit: limitPerThread });
-    for (const bubbleEl of bubbles) {
-      const t = extractChatBubbleText(bubbleEl);
-      if (t) parts.push(t);
+  const seenTexts = new Set();
+
+  for (const sel of primarySelectors) {
+    try {
+      const nodes = document.querySelectorAll(sel);
+      for (const node of nodes) {
+        // Skip if not visible (when onlyVisible is true)
+        if (onlyVisible && !_isElementVisible(node)) continue;
+
+        const text = (node.textContent || '').trim();
+
+        // Skip empty or too short
+        if (!text || text.length < 2) continue;
+
+        // Filter out metadata safely - skip but don't break loop
+        if (_isMetadataOrAttachmentText(text)) continue;
+
+        // Deduplicate
+        if (seenTexts.has(text)) continue;
+        seenTexts.add(text);
+
+        parts.push(text);
+        // NOTE: DO NOT skip nodes with data-suriin-checked; only use that for overlays, not extraction.
+
+      }
+    } catch (e) {
+      console.warn('[SuriinAI] extractCurrentChatSnapshot selector error:', sel, e);
+      continue; // Don't break loop on error
     }
   }
+
   return parts.join('\n').replace(/\s+/g, ' ').trim();
 }
 
@@ -165,18 +346,44 @@ const _SURIIN_CHAT_THREAD_SELECTORS = [
 ];
 
 const _SURIIN_CHAT_BUBBLE_SELECTORS = [
+  // Standard ARIA roles
   '[role="message"]',
   '[role="row"]',
   '[role="listitem"]',
-  '[data-testid*="message" i]',
-  '[data-scope*="message" i]',
+  // Facebook/Messenger test IDs
+  '[data-testid="message-text"]',
+  '[data-testid="message-container"]',
+  '[data-testid="message-group"]',
+  '[data-scope="messages" i]',
+  '[data-scope="message" i]',
+  // Facebook obfuscated classes (common patterns)
+  '.x1gslo9b',  // Message bubble wrapper
+  '.x78zum5.x1cy8zhl',  // Flex layout message
+  '.x1n2onr6.x1vjfegm',  // Another common message container
+  // NOTE: Generic selectors like [class*="message" i], .message-container,
+  // .chat-message were REMOVED — they match wrapper containers that hold
+  // ALL messages, causing _dedupeByContainment to collapse everything into
+  // a single element ("1 messages scanned").
+  // Messenger specific
+  '[data-suriin-messenger-thread-root] [role="row"]',
+  // Fallback: any div with message-like children
+  '[data-pagelet="ChatTab"] [role="row"]',
 ];
 
 const _SURIIN_CHAT_TEXT_ZONE_SELECTORS = [
   '[dir="auto"]',
   'span[dir="auto"]',
+  // Facebook message text specific
+  '[data-testid="message-text"]',
   '[data-ad-preview="message"]',
   '[data-ad-comet-preview="message"]',
+  // Messenger specific text containers
+  '.x1iyjqo2',  // Common text wrapper class
+  '.x193iq5w',  // Another text container
+  // Generic
+  '.message-text',
+  '.message-content',
+  '[class*="text" i][class*="message" i]',
 ];
 
 var _activeSuriinInlineClose = null;
@@ -235,6 +442,13 @@ function _isMetadataOrAttachmentText(text) {
   if (/\byou reacted to\b/i.test(t) || /\breacted to your message\b/i.test(t)) return true;
   // Bare attachment/file-name style text
   if (/^[\w\s().-]+\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|png|jpe?g|gif|webp|mp4|mov|mp3|wav)$/i.test(t)) return true;
+  // Facebook file/document sharing bubble phrases
+  if (/^(sent a file|sent an image|sent a photo|sent a video|sent a document|sent a voice message|sent an audio|sent a sticker|shared a link|sent a gif)$/i.test(t)) return true;
+  if (/\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|png|jpe?g|gif|webp|mp4|mov|mp3|wav)(\s|$)/i.test(t) && t.length < 200) {
+    // If the text is mostly a filename with extension and very little else, skip it
+    const withoutFilename = t.replace(/[\w\s().-]+\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|png|jpe?g|gif|webp|mp4|mov|mp3|wav)/gi, '').trim();
+    if (withoutFilename.length < 10) return true;
+  }
   return false;
 }
 
@@ -413,7 +627,7 @@ function _getActiveChatSurfaceRoots(opts = {}) {
   const onlyVisible = opts.onlyVisible !== false;
   const roots = [];
   const seen = new Set();
-  if (_isFacebookHost()) {
+  if (_isFacebookHost() && !_isMessengerHost()) {
     const fbChatRoots = _getActiveFacebookChatboxRoots({ onlyVisible });
     if (fbChatRoots.length) return fbChatRoots;
   }
@@ -480,40 +694,74 @@ function _closeActiveSuriinInlineModal() {
     for (const [, co] of _containerOverlays) {
       co.modalOpen = false;
       co.hasShownOnce = false;
+      // Reset overlay visibility for next scan
+      if (co.overlayEl) {
+        co.overlayEl.style.removeProperty('display');
+        co.overlayEl.style.removeProperty('visibility');
+      }
     }
   } catch { }
 }
 
-function _clearSuriinScanUi(opts = {}) {
-  _closeActiveSuriinInlineModal();
+
+function resetSuriinScanState(targetThreads = null) {
+  const scopeEls = Array.isArray(targetThreads) ? targetThreads : [document];
+
+  // Remove overlays, icons, highlights within scoped elements
   try {
-    Array.from(_containerOverlays.keys()).forEach((el) => _destroyContainerOverlay(el));
-  } catch { }
-  try {
-    document.querySelectorAll('[data-suriin-bubble-icon="1"], [data-suriin-overlay="bubble-modal"]').forEach((el) => el.remove());
-  } catch { }
-  try {
-    document.querySelectorAll('[data-suriin-risk], [data-suriin-underlined]').forEach((el) => {
-      el.removeAttribute('data-suriin-risk');
-      el.removeAttribute('data-suriin-underlined');
-      el.style.removeProperty('text-decoration-line');
-      el.style.removeProperty('text-decoration-color');
-      el.style.removeProperty('text-decoration-thickness');
-      el.style.removeProperty('text-underline-offset');
+    scopeEls.forEach(scope => {
+      scope.querySelectorAll('[data-suriin-original-padding]').forEach(el => {
+        el.style.paddingRight = el.getAttribute('data-suriin-original-padding');
+        el.style.minHeight = el.getAttribute('data-suriin-original-min-height') || '';
+        el.style.boxSizing = el.getAttribute('data-suriin-original-box-sizing') || '';
+        el.removeAttribute('data-suriin-original-padding');
+        el.removeAttribute('data-suriin-original-min-height');
+        el.removeAttribute('data-suriin-original-box-sizing');
+      });
+      scope.querySelectorAll('[data-suriin-overlay="bubble-modal"], [data-suriin-overlay="modal"], [data-suriin-bubble-icon="1"], [data-suriin-overlay="icon"]').forEach(el => el.remove());
+      scope.querySelectorAll('[data-suriin-risk], [data-suriin-underlined], [data-suriin-checked], [data-suriin-scan-hash], [data-suriin-bubble-id], [data-suriin-bubble-key]').forEach(el => {
+        el.removeAttribute('data-suriin-risk');
+        el.removeAttribute('data-suriin-underlined');
+        el.removeAttribute('data-suriin-checked');
+        el.removeAttribute('data-suriin-scan-hash');
+        el.removeAttribute('data-suriin-bubble-id');
+        el.removeAttribute('data-suriin-bubble-key');
+        el.style.removeProperty('text-decoration-line');
+        el.style.removeProperty('text-decoration-color');
+        el.style.removeProperty('text-decoration-thickness');
+        el.style.removeProperty('text-underline-offset');
+      });
+      // Reset chat thread scan markers so bubbles can be re-scanned
+      scope.querySelectorAll('.suriin-scanned').forEach(el => el.classList.remove('suriin-scanned'));
     });
-  } catch { }
-  if (opts.clearQueue) {
-    _suriinChatScanQueue.length = 0;
-    _suriinChatQueueStopToken++;
-    // Clear the scan cache so the next manual scan always gets a fresh API result,
-    // not a potentially stale entry from a previous scan session.
-    _suriinChatScanCache.clear();
-    try {
-      document.querySelectorAll('[data-suriin-scan-hash]')
-        .forEach(el => el.removeAttribute('data-suriin-scan-hash'));
-    } catch { }
-  }
+  } catch {}
+
+  // Reset overlay state
+  try {
+    for (const [key, co] of _containerOverlays) {
+      const shouldClear = !targetThreads || targetThreads.some(t => t.contains(co.iframe || co.modalWrapper || co.overlayEl || co.iconHost));
+      if (shouldClear) {
+        co.modalOpen = false;
+        co.hasShownOnce = false;
+        if (co.overlayEl) {
+          co.overlayEl.style.removeProperty('display');
+          co.overlayEl.style.removeProperty('visibility');
+        }
+        _containerOverlays.delete(key);
+      }
+    }
+  } catch {}
+  try { _suriinChatScanQueue && (_suriinChatScanQueue.length = 0); } catch {}
+  // Clear the scan result cache so re-scans always re-query the API.
+  // Without this, 2nd manual scan reuses stale cached results (potentially
+  // with mismatched cache keys if the threadEl changed) and shows SAFE.
+  try { _suriinChatScanCache.clear(); } catch {}
 }
+
+function _clearSuriinScanUi(opts = {}) {
+  resetSuriinScanState();
+}
+
 
 function _isElementVisible(el) {
   if (!el || !el.getBoundingClientRect) return false;
@@ -528,8 +776,10 @@ function _isElementVisible(el) {
 
 function _isLikelyChatThread(el) {
   if (!el || !(el instanceof Element)) return false;
+  if (_isMessengerHost() && !el.closest('[role="main"]')) return false;
   if (el.closest('nav, header, footer')) return false;
   if (el.closest('[role="navigation"]')) return false;
+  if (el.closest('[aria-label*="chats" i], [aria-label*="conversations" i], [aria-label*="navigation" i]')) return false;
   try { if (el.matches('[data-pagelet="FeedUnit"], [role="feed"]')) return false; } catch { }
   try {
     const zones = el.querySelectorAll('[dir="auto"]');
@@ -543,37 +793,41 @@ function _isLikelyChatThread(el) {
 
 function getActiveChatThreads(opts = {}) {
   const onlyVisible = opts.onlyVisible !== false;
+  const allThreads = opts.allThreads === true;
 
-  // ── Facebook: ALWAYS return exactly ONE chatbox root ─────────────────────────
-  // Returning multiple roots causes overlays on clean idle chatboxes and makes
-  // "Scan Current Chat" scan the wrong conversation.
+  // ── Facebook: Return ONE or ALL chatbox roots ─────────────────────────
   if (_isFacebookHost() && !_isMessengerHost()) {
-    // Priority 1 — explicit click/focus tracking (most reliable)
-    if (_activeChatThreadRoot && _activeChatThreadRoot.isConnected) {
-      if (!onlyVisible || _isElementVisible(_activeChatThreadRoot)) {
-        console.log('[SuriinAI] getActiveChatThreads(FB): active root');
+    if (!allThreads) {
+      // Priority 1 — explicit click/focus tracking (most reliable)
+      if (_activeChatThreadRoot && _activeChatThreadRoot.isConnected) {
+        if (!onlyVisible || _isElementVisible(_activeChatThreadRoot)) {
+          console.log('[SuriinAI] getActiveChatThreads(FB): active root');
+          return [_activeChatThreadRoot];
+        }
+      }
+      // Priority 2 — most recently opened chatbox tracked by _getActiveFacebookChatboxRoots
+      if (_lastOpenedFacebookChatboxRoot && _lastOpenedFacebookChatboxRoot.isConnected) {
+        if (!onlyVisible || _isElementVisible(_lastOpenedFacebookChatboxRoot)) {
+          _activeChatThreadRoot = _lastOpenedFacebookChatboxRoot;
+          console.log('[SuriinAI] getActiveChatThreads(FB): last-opened root');
+          return [_activeChatThreadRoot];
+        }
+      }
+      // Priority 3 — re-discover; pick rightmost (most recently opened)
+      const fbRoots = _getActiveFacebookChatboxRoots({ onlyVisible });
+      if (fbRoots.length) {
+        const byRight = fbRoots.slice().sort(
+          (a, b) => (b.getBoundingClientRect().right || 0) - (a.getBoundingClientRect().right || 0)
+        );
+        _activeChatThreadRoot = byRight[0];
+        console.log('[SuriinAI] getActiveChatThreads(FB): rightmost of', fbRoots.length, 'root(s)');
         return [_activeChatThreadRoot];
       }
+      return [];
+    } else {
+      // Return ALL visible Facebook chatbox roots for background auto-monitoring
+      return _getActiveFacebookChatboxRoots({ onlyVisible });
     }
-    // Priority 2 — most recently opened chatbox tracked by _getActiveFacebookChatboxRoots
-    if (_lastOpenedFacebookChatboxRoot && _lastOpenedFacebookChatboxRoot.isConnected) {
-      if (!onlyVisible || _isElementVisible(_lastOpenedFacebookChatboxRoot)) {
-        _activeChatThreadRoot = _lastOpenedFacebookChatboxRoot;
-        console.log('[SuriinAI] getActiveChatThreads(FB): last-opened root');
-        return [_activeChatThreadRoot];
-      }
-    }
-    // Priority 3 — re-discover; pick rightmost (most recently opened)
-    const fbRoots = _getActiveFacebookChatboxRoots({ onlyVisible });
-    if (fbRoots.length) {
-      const byRight = fbRoots.slice().sort(
-        (a, b) => (b.getBoundingClientRect().right || 0) - (a.getBoundingClientRect().right || 0)
-      );
-      _activeChatThreadRoot = byRight[0];
-      console.log('[SuriinAI] getActiveChatThreads(FB): rightmost of', fbRoots.length, 'root(s)');
-      return [_activeChatThreadRoot];
-    }
-    return [];
   }
 
   // ── Non-Facebook (Messenger, Twitter, Instagram, etc.) ────────────────────────
@@ -635,6 +889,11 @@ function getActiveChatThreads(opts = {}) {
         }
       }
     }
+    // If still zero roots, clear stale state
+    if (roots.length === 0) {
+      _activeChatThreadRoot = null;
+      _lastOpenedFacebookChatboxRoot = null;
+    }
   }
 
   console.log('[SuriinAI] getActiveChatThreads: found', roots.length, 'thread(s)');
@@ -642,18 +901,24 @@ function getActiveChatThreads(opts = {}) {
 }
 
 function _dedupeByContainment(elements) {
+  // Keep INNERMOST elements — when a parent and child both match,
+  // prefer the child (individual message bubble) over the parent
+  // (container holding multiple messages). This prevents wrapper
+  // containers from collapsing all messages into 1 scan result.
   const out = [];
   for (const el of elements) {
     if (!el || !(el instanceof Element)) continue;
-    let contained = false;
+    // Check if this element CONTAINS any other element in the list.
+    // If so, skip it (prefer the contained children).
+    let containsOther = false;
     for (const other of elements) {
       if (other === el) continue;
-      if (other && other.contains && other.contains(el)) {
-        contained = true;
+      if (other && el.contains && el.contains(other)) {
+        containsOther = true;
         break;
       }
     }
-    if (!contained) out.push(el);
+    if (!containsOther) out.push(el);
   }
   return out;
 }
@@ -694,46 +959,102 @@ function getChatBubblesInThread(threadEl, opts = {}) {
 
 function extractChatBubbleText(bubbleEl) {
   if (!bubbleEl) return '';
-  if (isInsideEditableContext(bubbleEl)) return '';
-  // For FB/Messenger, skip _isChatSurface on individual bubbles — they are
-  // already scoped to their thread root by getChatBubblesInThread.
-  if (!_isFacebookHost() && !_isMessengerHost() && !_isChatSurface(bubbleEl)) return '';
 
-  const pieces = [];
-  const _seenNodes = new WeakSet();
-  for (const sel of _SURIIN_CHAT_TEXT_ZONE_SELECTORS) {
-    try {
-      bubbleEl.querySelectorAll(sel).forEach((z) => {
-        if (_seenNodes.has(z)) return;
-        _seenNodes.add(z);
-        if (!_isChatTextZone(z)) return;
-        const t = (z.textContent || '').trim();
-        if (t) pieces.push(t);
-      });
-    } catch { }
+  try {
+    if (isInsideEditableContext(bubbleEl)) return '';
+    if (!_isFacebookHost() && !_isMessengerHost() && !_isChatSurface(bubbleEl)) return '';
+
+    const pieces = [];
+    const _seenNodes = new WeakSet();
+
+    // Primary selectors: div[dir="auto"] and .x1gslo9b (as requested)
+    const primarySelectors = [
+      'div[dir="auto"]',
+      '.x1gslo9b',
+      '[data-testid="message-text"]'
+    ];
+
+    for (const sel of primarySelectors) {
+      try {
+        const nodes = bubbleEl.querySelectorAll(sel);
+        for (const z of nodes) {
+          if (_seenNodes.has(z)) continue;
+          _seenNodes.add(z);
+
+          // Validate it's a chat text zone
+          if (!_isChatTextZone(z)) continue;
+
+          const t = (z.textContent || '').trim();
+          if (!t || t.length < 2) continue;
+
+          // Clean metadata filtering - skip if metadata but continue loop
+          if (_isMetadataOrAttachmentText(t)) continue;
+
+          pieces.push(t);
+        }
+      } catch (e) {
+        console.warn('[SuriinAI] Selector error:', sel, e);
+        continue; // Don't break loop on error
+      }
+    }
+
+    // Fallback: use innerText if no pieces found
+    const raw = pieces.length
+      ? [...new Set(pieces)].join(' ')
+      : ((bubbleEl.innerText || bubbleEl.textContent || '').trim());
+
+    return sanitizeScanText(raw);
+  } catch (e) {
+    console.error('[SuriinAI] extractChatBubbleText failed:', e);
+    return ''; // Return empty on catastrophic failure
   }
-  const raw = pieces.length ? pieces.join(' ') : ((bubbleEl.innerText || bubbleEl.textContent || '').trim());
-  return sanitizeScanText(raw);
 }
 
 function _findBubblesBottomUp(containerEl, opts = {}) {
   if (!containerEl || !containerEl.querySelectorAll) return [];
-  if (!_isChatSurface(containerEl)) return [];
+  // Check if containerEl or any ancestor is a chat surface
+  let _containerInChat = _isChatSurface(containerEl);
+  if (!_containerInChat) {
+    let _anc = containerEl.parentElement;
+    for (let _d = 0; _d < 10 && _anc && _anc !== document.body; _d++, _anc = _anc.parentElement) {
+      if (_isChatSurface(_anc)) { _containerInChat = true; break; }
+    }
+  }
+  if (!_containerInChat) return [];
+
   const onlyVisible = opts.onlyVisible !== false;
   const limit = Number.isFinite(opts.limit) ? Math.max(1, Math.floor(opts.limit)) : 120;
   const textZones = [];
-  try {
-    containerEl.querySelectorAll('[dir="auto"]').forEach((z) => {
-      const text = (z.textContent || '').trim();
-      if (!text || text.length < 5) return;
-      if (!_isChatTextZone(z)) return;
-      if (onlyVisible && !_isElementVisible(z)) return;
-      textZones.push(z);
-    });
-  } catch { }
+
+  // Try multiple text zone selectors
+  for (const sel of _SURIIN_CHAT_TEXT_ZONE_SELECTORS) {
+    try {
+      containerEl.querySelectorAll(sel).forEach((z) => {
+        // Skip if already collected
+        if (textZones.some(existing => existing === z)) return;
+
+        const text = (z.textContent || '').trim();
+        if (!text || text.length < 5) return;
+
+        // Skip metadata safely without breaking loop
+        if (_isMetadataOrAttachmentText(text)) return;
+
+        if (!_isChatTextZone(z)) return;
+        if (onlyVisible && !_isElementVisible(z)) return;
+
+        textZones.push(z);
+      });
+    } catch (e) {
+      console.warn('[SuriinAI] _findBubblesBottomUp selector error:', sel, e);
+      // Continue to next selector - don't break loop
+    }
+  }
+
   if (!textZones.length) return [];
+
   const bubbles = [];
   const seen = new WeakSet();
+
   for (const zone of textZones) {
     let candidate = zone;
     for (let i = 0; i < 5; i++) {
@@ -741,142 +1062,52 @@ function _findBubblesBottomUp(containerEl, opts = {}) {
       if (!parent || parent === containerEl) break;
       try { if (parent.closest('[contenteditable], [role="textbox"], textarea, input')) break; } catch { break; }
       try {
-        const dirCount = parent.querySelectorAll('[dir="auto"]').length;
+        // Use expanded selectors for counting
+        let dirCount = 0;
+        for (const sel of _SURIIN_CHAT_TEXT_ZONE_SELECTORS) {
+          try {
+            dirCount += parent.querySelectorAll(sel).length;
+          } catch { }
+        }
         if (dirCount <= 2) { candidate = parent; } else { break; }
       } catch { break; }
     }
     if (seen.has(candidate)) continue;
     seen.add(candidate);
     if (isInsideEditableContext(candidate)) continue;
+
     const text = extractChatBubbleText(candidate);
     if (!text || text.length < 5) continue;
     bubbles.push(candidate);
     if (bubbles.length >= limit) break;
   }
+
   return bubbles;
 }
 
-// ── MESSAGE HANDLER ───────────────────────────────────────────────────────────
+// ── ASYNC SCAN HELPER ─────────────────────────────────────────────────────────
 
 /**
- * Routes incoming messages to the appropriate handler function.
- *
- * Expected message shapes:
- *   { action: 'EXTRACT_TEXT', mode: 'highlight' | 'manual' | 'auto' }
- *   { action: 'HIGHLIGHT_RISK', ranges: [...] }   ← stub for future use
- *   { action: 'PING' }                             ← connectivity check
- *
- * @param {Object} message
- * @param {Function} sendResponse - Chrome callback to return data to the sender
+ * Async scan helper for two-phase messaging pattern.
+ * Runs scan in background and stores results via chrome.storage.
  */
-async function handleMessage(message, sendResponse) {
-  switch (message.action) {
+async function _runChatScanAsync(scanId, message) {
+  const opts = message.opts || {};
+  const result = await scanCurrentChatAndHighlight(opts);
 
-    // ── Text Extraction Request ──────────────────────────────────────────────
-    case 'EXTRACT_TEXT': {
-      const text = extractText(message.mode || 'highlight');
-      sendResponse({
-        success: true,
-        text,
-        charCount: text.length,
-        wordCount: text.trim().split(/\s+/).filter(Boolean).length,
-        sourceUrl: window.location.href,
-        pageTitle: document.title
-      });
-      break;
-    }
+  // The worker owns session storage; content scripts do not need access to it.
+  await chrome.runtime.sendMessage({action:'STORE_ANONYMOUS_SCAN_RESULT',scanId,
+    result:{...result,success:true,scanId,timestamp:Date.now()}});
 
-    // ── Connectivity Ping (used by background.js to check tab readiness) ─────
-    case 'PING': {
-      sendResponse({ success: true, ready: true });
-      break;
-    }
-
-    // ── Web App Auth State Probe (used by popup.js as a fallback) ───────────
-    case 'GET_WEBAPP_AUTH_STATE': {
-      const isAuth = computeWebAppAuthState();
-      let uid = '';
-      let role = 'user';
-      try {
-        uid = sessionStorage.getItem('suriin_cached_uid') || '';
-        role = sessionStorage.getItem('suriin_cached_role') || 'user';
-        if (!role || role === 'user') {
-          if (uid) {
-            const profileRaw = sessionStorage.getItem(`suriin_profile_${uid}`);
-            if (profileRaw) {
-              const parsed = JSON.parse(profileRaw);
-              if (parsed && parsed.role) role = parsed.role;
-            }
-          }
-        }
-      } catch (e) {}
-      // Use captured role from auth events (highest priority)
-      // Role is captured from suriin:auth-ready and suriin:role-changed events
-      if (__suriinCapturedRole) {
-        role = __suriinCapturedRole;
-      }
-      sendResponse({
-        success: true,
-        isAuthenticated: isAuth,
-        uid,
-        role,
-        currentPage: window.location.pathname
-      });
-      break;
-    }
-
-    // ── Auto-Scan: Background triggers content-side scanning + DOM injection ──
-    case 'SCAN_PAGE_AUTO': {
-      startAutoScanObserver();
-      sendResponse({ success: true, message: 'Auto-scan observer started.' });
-      break;
-    }
-
-    case 'SCAN_CURRENT_CHAT': {
-      try {
-        const summary = await scanCurrentChatAndHighlight();
-        sendResponse({ success: true, ...summary });
-      } catch (e) {
-        sendResponse({ success: false, error: e?.message || String(e) });
-      }
-      break;
-    }
-
-    case 'APPLY_CHAT_HIGHLIGHTS': {
-      try {
-        applyChatHighlightMarks(message.marks);
-        sendResponse({ success: true });
-      } catch (e) {
-        sendResponse({ success: false, error: e?.message || String(e) });
-      }
-      break;
-    }
-
-    // ── Highlight Risk: receives flagged data and injects inline UI ──────────
-    case 'HIGHLIGHT_RISK': {
-      if (message.results && Array.isArray(message.results)) {
-        message.results.forEach(r => {
-          if (r.status !== 'safe') {
-            highlightAndInjectUI(r.matchedText, r);
-          }
-        });
-      }
-      sendResponse({ success: true });
-      break;
-    }
-
-    case 'CLEAR_SCAN_UI': {
-      try {
-        _clearSuriinScanUi({ clearQueue: true });
-        sendResponse({ success: true });
-      } catch (e) {
-        sendResponse({ success: false, error: e?.message || String(e) });
-      }
-      break;
-    }
-
-    default:
-      sendResponse({ success: false, error: `Unknown action: ${message.action}` });
+  // Also notify popup/background that scan is complete
+  try {
+    chrome.runtime.sendMessage({
+      action: 'SCAN_COMPLETE',
+      scanId,
+      result
+    });
+  } catch (e) {
+    // Extension may not be listening, ignore error
   }
 }
 
@@ -887,18 +1118,13 @@ async function handleMessage(message, sendResponse) {
  * @returns {boolean}
  */
 function computeWebAppAuthState() {
-  const path = window.location.pathname || '';
+  if (!isAuthPage) return false;
   const dashboardWrapper = document.getElementById('dashboard-wrapper');
   const loginWrapper = document.getElementById('login-wrapper');
 
   // Strongest signal: dashboard wrapper is visible.
   if (dashboardWrapper) {
     return dashboardWrapper.style.display !== 'none';
-  }
-
-  // If we're on known dashboard routes, treat as authenticated.
-  if (path.includes('user-dashboard') || path.includes('admin-dashboard') || path.includes('expert-dashboard') || path.includes('expert-resolved')) {
-    return true;
   }
 
   // On login page, visible login wrapper means unauthenticated.
@@ -928,7 +1154,8 @@ function extractText(mode) {
       if (!selection || selection.rangeCount === 0) {
         return '';
       }
-      return selection.toString().trim();
+      // Normalize for API: replace all \r or \n with space, then trim
+      return selection.toString().replace(/[\r\n]+/g, ' ').trim();
     }
 
     // ── Manual Page Scan ──────────────────────────────────────────────────────
@@ -971,7 +1198,7 @@ function extractViewportText() {
 /**
  * Monitors the web app's authentication state and syncs it to chrome.storage.
  * This enables the extension popup to know when the user is authenticated
- * without having direct access to Firebase auth state.
+ * without having direct access to Supabase auth state.
  *
  * Approach:
  *  - Periodically check for a marker on the page (dashboard wrapper visible = authenticated)
@@ -1053,7 +1280,6 @@ function monitorWebAppAuth() {
     }
   }
 
-  console.log('[SuriinAI Content] ✓ Starting auth monitoring on:', window.location.href);
 
   // Initial check
   checkAuthState();
@@ -1068,7 +1294,7 @@ function monitorWebAppAuth() {
       __suriinCapturedRole = role;
       console.log(`[SuriinAI Content] ✓ Detected suriin:auth-ready event with role: ${role}`);
       // Immediately update storage so popup.js sees the correct role
-      chrome.storage.local.set({ suriin_user_role: role });
+      try { if (chrome.runtime?.id) chrome.storage.local.set({ suriin_user_role: role }, () => { void chrome.runtime.lastError; }); } catch { /* stale content script after extension reload */ }
     } else {
       console.log('[SuriinAI Content] ✓ Detected suriin:auth-ready event (no role in detail)');
     }
@@ -1096,11 +1322,10 @@ function monitorWebAppAuth() {
     // Capture role from credentials event
     if (role) {
       __suriinCapturedRole = role;
-      console.log(`[SuriinAI Content] ✓ Received suriin:credentials-ready with role: ${role}, forwarding to background. uid:`, uid);
     } else {
-      console.log('[SuriinAI Content] ✓ Received suriin:credentials-ready, forwarding to background. uid:', uid);
     }
-    chrome.runtime.sendMessage(
+    if (!isExtensionContextValid()) return;
+    try { chrome.runtime.sendMessage(
       { action: 'STORE_AUTH_CREDENTIALS', uid, email, idToken, role },
       (response) => {
         if (chrome.runtime.lastError) return; // extension context may be gone
@@ -1108,12 +1333,12 @@ function monitorWebAppAuth() {
           console.log('[SuriinAI Content] ✓ Credentials stored in background successfully');
         }
       }
-    );
+    ); } catch { /* extension reloaded while page remained open */ }
   });
 }
 
 /**
- * Extracts Firebase user credentials from the web app page and sends them
+ * Extracts Supabase user credentials from the web app page and sends them
  * to the background script for storage. This enables the extension to make
  * authenticated API calls to the Flask backend.
  *
@@ -1136,10 +1361,10 @@ function extractAndStoreAuthCredentials() {
 
         if (auth && auth.user) {
           // Get ID token and post it to the content script via a custom event
-          auth.user.getIdToken().then(function(token) {
+          window.__suriinGetIdToken().then(function(token) {
             window.dispatchEvent(new CustomEvent('suriin:auth-credentials', {
               detail: {
-                uid: auth.user.uid || '',
+                uid: auth.user.id || '',
                 email: auth.user.email || '',
                 idToken: token || '',
                 role: role
@@ -1149,7 +1374,7 @@ function extractAndStoreAuthCredentials() {
             // Fallback: send without token
             window.dispatchEvent(new CustomEvent('suriin:auth-credentials', {
               detail: {
-                uid: auth.user.uid || '',
+                uid: auth.user.id || '',
                 email: auth.user.email || '',
                 idToken: '',
                 role: role
@@ -1173,7 +1398,7 @@ function extractAndStoreAuthCredentials() {
       // Store role in captured variable and extension storage for fast access
       if (role) {
         __suriinCapturedRole = role;
-        chrome.storage.local.set({ suriin_user_role: role });
+        try { if (chrome.runtime?.id) chrome.storage.local.set({ suriin_user_role: role }, () => { void chrome.runtime.lastError; }); } catch { /* stale content script after extension reload */ }
       }
       // Pass role to background script for persistent storage
       chrome.runtime.sendMessage({
@@ -1370,7 +1595,7 @@ const _suriinChatScanCache = new Map();
 const _suriinChatScanQueue = [];
 let _suriinChatQueueRunning = false;
 const _suriinChatSessions = new Map();
-const _suriinBubbleUi = new WeakMap();
+const _suriinBubbleUi = new Map();
 const _SURIIN_CHAT_QUEUE_MAX = 160;
 let _suriinChatQueueStopToken = 0;
 
@@ -1412,6 +1637,40 @@ function _ensureBubbleId(bubbleEl) {
 
 function _getThreadForBubble(bubbleEl) {
   if (!bubbleEl || !(bubbleEl instanceof Element)) return null;
+  // For Facebook/Messenger: individual message rows are always small (fail _isChatSurface),
+  // so bypass that check and walk up to find the chatbox root directly.
+  if (_isFacebookHost() || _isMessengerHost()) {
+    // 1. Check for an explicit chatbox root marker first (fastest path)
+    const markedRoot = bubbleEl.closest('[data-suriin-fb-chatbox-root="1"], [data-suriin-messenger-thread-root="1"]');
+    if (markedRoot) return markedRoot;
+    // 2. Walk up through THREAD selectors
+    for (const sel of _SURIIN_CHAT_THREAD_SELECTORS) {
+      try {
+        const t = bubbleEl.closest(sel);
+        if (t) return t;
+      } catch { }
+    }
+    // 3. Walk up to first scrollable ancestor that looks like a chatbox container
+    //    (reject news feed, main page scroller, sidebar)
+    let ancestor = bubbleEl.parentElement;
+    while (ancestor && ancestor !== document.body) {
+      try {
+        // Reject elements that are clearly NOT chatbox containers
+        if (ancestor.matches('[role="feed"], [data-pagelet="FeedUnit"], [role="navigation"], nav, header, footer')) break;
+        if (ancestor.matches('[aria-label*="stories" i], [data-pagelet^="Stories"]')) break;
+        const ov = window.getComputedStyle(ancestor).overflowY;
+        if (ov === 'auto' || ov === 'scroll') {
+          // On Facebook, reject the main page scroll container (very wide)
+          const r = ancestor.getBoundingClientRect();
+          if (r.width > window.innerWidth * 0.75 && !ancestor.closest('[data-pagelet^="ChatTab"]')) break;
+          return ancestor;
+        }
+      } catch { }
+      ancestor = ancestor.parentElement;
+    }
+    return null;
+  }
+  // Non-Facebook: require the bubble to be inside a chat surface
   if (!_isChatSurface(bubbleEl)) return null;
   for (const sel of _SURIIN_CHAT_THREAD_SELECTORS) {
     try {
@@ -1430,14 +1689,14 @@ function _getThreadForBubble(bubbleEl) {
   return null;
 }
 
-function _callBackgroundScan(text, _retry = 1) {
+function _callBackgroundScan(text, _retry = 1, anonymousConversation = false) {
   return new Promise((resolve, reject) => {
     try {
-      chrome.runtime.sendMessage({ action: 'MOCK_SCAN', text }, (resp) => {
+      chrome.runtime.sendMessage({ action: 'MOCK_SCAN', text, anonymousConversation }, (resp) => {
         if (chrome.runtime.lastError) {
           // Chrome SW may be suspended between scans — retry once after a short delay.
           if (_retry > 0) {
-            setTimeout(() => _callBackgroundScan(text, 0).then(resolve, reject), 700);
+            setTimeout(() => _callBackgroundScan(text, 0, anonymousConversation).then(resolve, reject), 700);
           } else {
             reject(new Error(chrome.runtime.lastError.message));
           }
@@ -1447,7 +1706,7 @@ function _callBackgroundScan(text, _retry = 1) {
       });
     } catch (e) {
       if (_retry > 0) {
-        setTimeout(() => _callBackgroundScan(text, 0).then(resolve, reject), 700);
+        setTimeout(() => _callBackgroundScan(text, 0, anonymousConversation).then(resolve, reject), 700);
       } else {
         reject(e);
       }
@@ -1484,17 +1743,19 @@ function _finishSessionIfDone(sessionId) {
   if (!s) return;
   if (s.pending > 0) return;
 
-  let overallStatus = 'SAFE';
-  let overallScore = 0;
-  if (s.criticalCount > 0) {
-    overallStatus = 'CRITICAL';
-    overallScore = 100;
-  } else if (s.warningCount > 0) {
-    overallStatus = 'WARNING';
-    overallScore = 75;
-  }
+  const aggregate = SuriinRisk.aggregate(s.results || []);
+  const overallStatus = aggregate?.risk_level || 'UNAVAILABLE';
+  const overallScore = aggregate?.final_risk_score ?? null;
 
   const threadBreakdown = _buildThreadBreakdown(s.flaggedResults || []);
+
+  // Aggregate all sec_watchlist_hits from flagged results
+  const allSecHits = [];
+  for (const r of (s.flaggedResults || [])) {
+    if (r.sec_watchlist_hits && r.sec_watchlist_hits.length > 0) {
+      allSecHits.push(...r.sec_watchlist_hits);
+    }
+  }
 
   s.resolve({
     overallStatus,
@@ -1507,23 +1768,27 @@ function _finishSessionIfDone(sessionId) {
     results: s.results || [],
     flaggedResults: s.flaggedResults || [],
     threadBreakdown,
-    worstResult: s.worstResult || null,
+    worstResult: aggregate,
+    worstResultSecHits: allSecHits,
     flaggedTexts: s.flaggedTexts || []
   });
   _suriinChatSessions.delete(sessionId);
 }
 
 function _makeSessionResultEntry(result, bubbleText, bubbleId, cacheKey) {
-  const status = String(result?.status || 'safe').toLowerCase();
-  const score = Number(result?.overall_score ?? result?.score ?? (status === 'critical' ? 100 : (status === 'warning' ? 75 : 0)));
+  const normalized = SuriinRisk.normalize(result);
+  const status = normalized.status;
+  const score = normalized.final_risk_score;
   return {
+    ...normalized,
     bubbleId,
     bubbleKey: cacheKey,
     text: bubbleText,
     status,
     score: Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 0,
     ai_scan: result?.ai_scan || null,
-    watchlist: result?.watchlist || null
+    watchlist: result?.watchlist || null,
+    sec_watchlist_hits: result?.sec_watchlist_hits || []
   };
 }
 
@@ -1531,15 +1796,12 @@ function _recordSessionScanResult(session, result, bubbleText, bubbleId, cacheKe
   if (!session || !result?.success) return;
   const entry = _makeSessionResultEntry(result, bubbleText, bubbleId, cacheKey);
   session.results.push(entry);
+  if (!session.worstResult || entry.score > SuriinRisk.score(session.worstResult)) session.worstResult = entry;
   if (entry.status === 'safe') return;
   session.threatCount++;
   if (entry.status === 'critical') session.criticalCount++;
   else session.warningCount++;
   session.marks.push({ bubbleId, bubbleKey: cacheKey, status: entry.status });
-  const sev = entry.status === 'critical' ? 2 : 1;
-  const prevSev = session.worstResult ? (session.worstResult.status === 'critical' ? 2 : 1) : 0;
-  const prevScore = Number(session.worstResult?.scorePct ?? session.worstResult?.overall_score ?? session.worstResult?.score ?? 0);
-  if (sev > prevSev || (sev === prevSev && entry.score >= prevScore)) session.worstResult = result;
   session.flaggedTexts.push(bubbleText);
   session.flaggedResults.push(entry);
 }
@@ -1556,8 +1818,8 @@ function _buildThreadBreakdown(flaggedResults) {
     if (!snippet) continue;
     const key = _fnv1a(snippet);
     const entry = byKey.get(key) || { snippet, labels: new Set() };
-    const isSec = String(r?.watchlist?.status || '').toUpperCase() === 'MATCHED' || r.status === 'critical';
-    const isAi = String(r?.ai_scan?.status || '').toUpperCase() === 'SUSPICIOUS' || r.status === 'warning';
+    const isSec = String(r?.watchlist?.status || '').toUpperCase() === 'MATCHED';
+    const isAi = SuriinRisk.warning(r);
     if (isSec) {
       const company = r.watchlist?.matched_company || null;
       entry.labels.add(company ? `SEC: ${company}` : 'SEC Match');
@@ -1576,12 +1838,79 @@ function _buildThreadBreakdown(flaggedResults) {
   return rows;
 }
 
+// Content filter patterns to exclude (timestamps, dates, system labels, file extensions)
+const _SKIP_PATTERNS = [
+  // Timestamps: 7:14 PM, 2:30 AM, 14:30, etc.
+  /^\d{1,2}:\d{2}\s*(AM|PM|am|pm)?$/,
+  // Dates: May 14, 2026 or May 14 or 14 May
+  /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}(,\s*\d{4})?$/i,
+  /^\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(\s+\d{4})?$/i,
+  // System actions
+  /forwarded an image/i,
+  /sent a photo/i,
+  /sent a video/i,
+  /sent a file/i,
+  /sent a document/i,
+  /sent a voice message/i,
+  /sent an audio/i,
+  /sent a sticker/i,
+  /shared a link/i,
+  /sent a gif/i,
+  // Bare attachment names (any file extension at end of string)
+  /\.(pdf|jpg|jpeg|png|gif|doc|docx|xls|xlsx|ppt|pptx|mp4|mp3|mov|zip|rar|txt|csv|svg|webp|heic)$/i,
+  // Facebook attachment bubble text (e.g. "document.pdf 2.3 MB")
+  /^[\w\s().\-]+\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|png|jpe?g|gif|webp|mp4|mov|mp3|wav)(\s+\d+(\.\d+)?\s*(kb|mb|gb))?$/i,
+  // Laughter / reactions (HAHAHA, lol, lmao, hehe, etc.)
+  /^[ha]{4,}$/i,
+  /^(ha)+h?$/i,
+  /^(he)+h?$/i,
+  /^(hi)+h?$/i,
+  /^l+o+l+$/i,
+  /^l+m+a+o+$/i,
+  /^r+o+f+l+$/i,
+  // Pure emoji strings (Unicode emoji ranges)
+  /^[\u{1F300}-\u{1F9FF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}\s]+$/u,
+  // Single-word replies that are clearly not scam
+  /^(ok|okay|oo|sige|ge|yes|no|yas|yep|nope|yup|nah|true|nice|wow|grabe|talaga|hala|amen|congrats|thanks|salamat|ty|hoy|uy|ui|awit|sheesh|bruh|lods|pre|mare|pare|tol|bro|sis|lol|omg|wtf)$/i,
+];
+
+// Minimum text length to send to AI scanner — short messages are almost never scam
+const _MIN_SCAN_TEXT_LENGTH = 15;
+
+function shouldSkipText(text) {
+  if (!text || text.length < 5) return true;
+  const trimmed = text.trim();
+  // Skip very short text — not enough content for meaningful scam detection
+  if (trimmed.length < _MIN_SCAN_TEXT_LENGTH) return true;
+  for (const pattern of _SKIP_PATTERNS) {
+    if (pattern.test(trimmed)) return true;
+  }
+  // Skip if text looks like a pure file name (no sentence-like words)
+  if (_isMetadataOrAttachmentText(trimmed)) return true;
+  // Skip text that is just repeated characters (e.g. "AAAAAA", "?????")
+  if (/^(.)(\1|\s){3,}$/.test(trimmed)) return true;
+  // Skip text that looks like a username or email address only
+  if (/^[\w.@+-]+$/i.test(trimmed) && trimmed.length < 50) return true;
+  return false;
+}
+
 function enqueueChatBubbleScan(bubbleEl, opts = {}) {
   const threadEl = opts.threadEl || _getThreadForBubble(bubbleEl);
-  if (!threadEl) return null;
+  if (!threadEl) return { skipped: true, reason: 'no_thread' };
+
+  // Prevent duplicate scanning of same bubble
+  if (bubbleEl.classList.contains('suriin-scanned')) {
+    return { skipped: true, reason: 'already_scanned' };
+  }
+  bubbleEl.classList.add('suriin-scanned');
 
   const bubbleText = extractChatBubbleText(bubbleEl);
-  if (!bubbleText || bubbleText.length < 5) return null;
+  if (!bubbleText || bubbleText.length < 5) {
+    return { skipped: true, reason: 'no_text' };
+  }
+  if (shouldSkipText(bubbleText)) {
+    return { skipped: true, reason: 'filtered', text: bubbleText.substring(0, 50) };
+  }
 
   const bubbleId = _ensureBubbleId(bubbleEl);
   const cacheKey = _makeChatCacheKey(threadEl, bubbleText);
@@ -1604,7 +1933,7 @@ function enqueueChatBubbleScan(bubbleEl, opts = {}) {
 
   _suriinChatScanQueue.push({ cacheKey, bubbleId, bubbleEl, threadEl, bubbleText, sessionId });
   void _runChatScanQueue();
-  return cacheKey;
+  return { success: true, cacheKey, bubbleId };
 }
 
 async function _runChatScanQueue() {
@@ -1692,12 +2021,36 @@ function applyBubbleRiskUI(bubbleEl, scanResult, bubbleText) {
   if (!bubbleEl || !(bubbleEl instanceof Element)) return;
   // For FB/Messenger, individual message rows fail the size-check in _isChatSurface,
   // so bypass it — bubbles are already scoped to their thread root by getChatBubblesInThread.
-  if (!_isFacebookHost() && !_isMessengerHost() && !_isChatSurface(bubbleEl)) return;
-  const status = String(scanResult?.status || '').toLowerCase();
+  // For other hosts, walk up ancestors to find a chat surface (the bubble itself may be too small).
+  if (!_isFacebookHost() && !_isMessengerHost()) {
+    let inChatSurface = _isChatSurface(bubbleEl);
+    if (!inChatSurface) {
+      let ancestor = bubbleEl.parentElement;
+      for (let i = 0; i < 10 && ancestor && ancestor !== document.body; i++, ancestor = ancestor.parentElement) {
+        if (_isChatSurface(ancestor)) { inChatSurface = true; break; }
+      }
+    }
+    if (!inChatSurface) return;
+  }
+  const status = SuriinRisk.status(scanResult);
+  let label = status.toUpperCase();
+  let color = 'green';
+  if (status === 'critical') {
+    color = 'red';
+  } else if (status === 'warning') {
+    color = 'orange';
+  }
+  // Example: update label and icon color for modal UI
+  if (bubbleEl && bubbleEl.querySelector('[data-suriin-overlay="bubble-modal"] .modal-label')) {
+    const labelEl = bubbleEl.querySelector('[data-suriin-overlay="bubble-modal"] .modal-label');
+    labelEl.textContent = label;
+    labelEl.style.color = color;
+  }
   if (status !== 'warning' && status !== 'critical') return;
 
+  const autoResult = !!scanResult.conversation;
   const isCritical = status === 'critical';
-  const color = isCritical ? 'rgba(239,68,68,0.9)' : 'rgba(251,191,36,0.9)';
+  const underlineColor = isCritical ? 'rgba(239,68,68,0.9)' : 'rgba(251,191,36,0.9)';
 
   if (!bubbleEl.dataset.suriinPrevPosition) {
     bubbleEl.dataset.suriinPrevPosition = bubbleEl.style.position || '';
@@ -1706,23 +2059,33 @@ function applyBubbleRiskUI(bubbleEl, scanResult, bubbleText) {
   try {
     const textZones = Array.from(bubbleEl.querySelectorAll('[dir="auto"]'));
     const targets = textZones.length > 0 ? textZones : [bubbleEl];
-    for (const tz of targets) {
+    for (const tz of autoResult ? [] : targets) {
       if (isInsideEditableContext(tz) || (tz !== bubbleEl && !_isChatTextZone(tz))) continue;
       tz.dataset.suriinUnderlined = '1';
       tz.style.setProperty('text-decoration-line', 'underline', 'important');
-      tz.style.setProperty('text-decoration-color', color, 'important');
+      tz.style.setProperty('text-decoration-color', underlineColor, 'important');
       tz.style.setProperty('text-decoration-thickness', '2px', 'important');
       tz.style.setProperty('text-underline-offset', '3px', 'important');
     }
   } catch { }
 
   const st = window.getComputedStyle(bubbleEl);
-  if (st.position === 'static') {
+  if (!autoResult && st.position === 'static') {
     bubbleEl.style.setProperty('position', 'relative', 'important');
   }
 
   const existingIcons = Array.from(bubbleEl.querySelectorAll('[data-suriin-bubble-icon="1"]'));
-  let icon = existingIcons[0] || null;
+  if (!bubbleEl.hasAttribute('data-suriin-original-padding')) {
+    bubbleEl.setAttribute('data-suriin-original-padding', bubbleEl.style.paddingRight || '');
+    bubbleEl.setAttribute('data-suriin-original-min-height', bubbleEl.style.minHeight || '');
+    bubbleEl.setAttribute('data-suriin-original-box-sizing', bubbleEl.style.boxSizing || '');
+  }
+  if (!autoResult) {
+  bubbleEl.style.setProperty('padding-right', '34px', 'important');
+  bubbleEl.style.setProperty('min-height', '28px', 'important');
+  bubbleEl.style.setProperty('box-sizing', 'border-box', 'important');
+  }
+  let icon = (autoResult ? _suriinBubbleUi.get(bubbleEl)?.icon : null) || existingIcons[0] || null;
   existingIcons.slice(1).forEach((dupe) => {
     try { dupe.remove(); } catch { }
   });
@@ -1732,11 +2095,11 @@ function applyBubbleRiskUI(bubbleEl, scanResult, bubbleText) {
     icon.setAttribute('data-suriin-bubble-icon', '1');
     icon.style.cssText = `
       position: absolute !important;
-      top: 6px !important;
-      right: 6px !important;
+      top: 0 !important;
+      right: 2px !important;
       width: 26px !important;
       height: 26px !important;
-      display: flex !important;
+      display: inline-flex !important;
       align-items: center !important;
       justify-content: center !important;
       border-radius: 999px !important;
@@ -1748,19 +2111,62 @@ function applyBubbleRiskUI(bubbleEl, scanResult, bubbleText) {
       z-index: 2147483646 !important;
       box-shadow: 0 2px 8px rgba(0,0,0,0.45) !important;
     `;
-    bubbleEl.appendChild(icon);
+    (autoResult ? document.documentElement : bubbleEl).appendChild(icon);
   }
 
-  icon.innerHTML = isCritical
-    ? '<svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
-    : '<svg viewBox="0 0 24 24" fill="none" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+  if (autoResult) { icon.style.setProperty('right','-24px','important'); icon.setAttribute('aria-label','View flagged message scan result'); }
+  if (scanResult.conversation?.report_keys?.length) bubbleEl.dataset.suriinReportKey = scanResult.conversation.report_keys[0];
+  const _rKey = _makeReportedKey(bubbleEl, bubbleText || '');
+  {
+    icon.innerHTML = isCritical
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    icon.style.setProperty('border-color', color, 'important');
+    icon.style.setProperty('box-shadow', '0 2px 8px rgba(0,0,0,0.45)', 'important');
+  }
 
+  if (_inlineSuccessByReportedKey.has(_rKey)) _applyGreenShield({iconHost:icon});
   if (!_suriinBubbleUi.has(bubbleEl)) {
     _suriinBubbleUi.set(bubbleEl, { icon, modalContainer: null, ensureLoaded: null, scanResult: null, bubbleText: null });
   }
   const state = _suriinBubbleUi.get(bubbleEl);
-  state.scanResult = scanResult;
-  state.bubbleText = bubbleText;
+  if (state.modalContainer?.style.display !== 'block') {
+    state.scanResult = scanResult; state.bubbleText = bubbleText;
+  }
+  if (autoResult && !state.trackBadge) {
+    state.trackBadge = true;
+    const outline = document.createElement('div'); state.riskOutline = outline;
+    outline.setAttribute('data-suriin-overlay','auto-risk');
+    outline.style.cssText = 'position:fixed!important;pointer-events:none!important;border:1px solid rgba(239,68,68,.65)!important;border-radius:8px!important;background:transparent!important;box-sizing:border-box!important;z-index:2147483645!important;';
+    outline.style.setProperty('border-color', color, 'important');
+    document.documentElement.appendChild(outline);
+    const track = () => {
+      if (!bubbleEl.isConnected || !icon.isConnected) { outline.remove(); icon.remove(); return; }
+      const r = bubbleEl.getBoundingClientRect();
+      let top = Math.max(0,r.top), bottom = Math.min(window.innerHeight,r.bottom);
+      let left = Math.max(0,r.left), right = Math.min(window.innerWidth,r.right);
+      for (let parent=bubbleEl.parentElement;parent && parent !== document.body;parent=parent.parentElement) {
+        const style=getComputedStyle(parent);
+        if (/(auto|scroll|hidden|clip)/.test(style.overflowY+style.overflowX)) {
+          const box=parent.getBoundingClientRect(); top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom);
+          left=Math.max(left,box.left);right=Math.min(right,box.right);
+        }
+      }
+      const visible = bottom>top && right>left;
+      icon.style.setProperty('display',visible?'inline-flex':'none','important');
+      outline.style.setProperty('display',visible?'block':'none','important');
+      icon.style.setProperty('position','fixed','important');icon.style.setProperty('right','auto','important');
+      icon.style.setProperty('left',Math.max(4,Math.min(right+30 <= window.innerWidth ? right+4 : left-30,window.innerWidth-30))+'px','important');
+      icon.style.setProperty('top',Math.max(4,Math.min(top,window.innerHeight-30))+'px','important');
+      for (const [key,value] of Object.entries({left:left-2,top:top-2,width:right-left+4,height:bottom-top+4})) outline.style.setProperty(key,value+'px','important');
+      if (state.iframe && state.modalContainer?.style.display === 'block' && state.targetVisible !== visible) {
+        state.targetVisible = visible; state.iframe.contentWindow?.postMessage({type:'SURIIN_TARGET_VISIBILITY',visible},'*');
+      }
+      requestAnimationFrame(track);
+    };
+    requestAnimationFrame(track);
+  }
+
 
   if (!icon._suriinClickAttached) {
     icon._suriinClickAttached = true;
@@ -1774,8 +2180,33 @@ function applyBubbleRiskUI(bubbleEl, scanResult, bubbleText) {
     }, true);
   }
 }
+// Explicit bridge for the separate automatic-conversation content script.
+globalThis.SuriinBubbleRenderer = { clear(node) {
+  for (const [bubble, state] of _suriinBubbleUi) {
+    if (bubble === node || node.contains(bubble)) {
+      state.icon?.remove(); state.riskOutline?.remove();
+      if (state.modalContainer?.style.display !== 'block') state.modalContainer?.remove();
+      _suriinBubbleUi.delete(bubble);
+    }
+  }
+}, has(node) { return [..._suriinBubbleUi.keys()].some(bubble => bubble === node || node.contains(bubble)); }, render(node, result, text) {
+  // Anchor directly to authored message text, never a sender header or full row.
+  const zones = [...node.querySelectorAll('[dir="auto"]')];
+  const matching = zones.filter(el => sanitizeScanText(el.textContent) === sanitizeScanText(text));
+  const bubble = matching.find(el => !matching.some(other => other !== el && el.contains(other))) || node;
+  applyBubbleRiskUI(bubble, result, text);
+} };
+
+function suriinInlineBounds(viewportWidth, viewportHeight, left = 12, top = 12) {
+  const gutter = Math.min(12, viewportWidth / 4, viewportHeight / 4);
+  const width = Math.min(380, viewportWidth - gutter * 2);
+  const height = Math.min(Math.round(viewportHeight * .78), viewportHeight - gutter * 2);
+  return {width, height, left:Math.max(gutter,Math.min(left,viewportWidth-width-gutter)),
+    top:Math.max(gutter,Math.min(top,viewportHeight-height-gutter))};
+}
 
 function openBubbleModal(bubbleEl, scanResult, bubbleText, anchorEl = null) {
+  _attachInlineMessageListener();
   if (!bubbleEl || !(bubbleEl instanceof Element)) return;
   const st = _suriinBubbleUi.get(bubbleEl) || null;
   if (!st) return;
@@ -1803,6 +2234,7 @@ function openBubbleModal(bubbleEl, scanResult, bubbleText, anchorEl = null) {
     st.modalContainer = modalContainer;
     st.ensureLoaded = ensureLoaded;
     st.iframe = _bmIframe;
+    _bmIframe.addEventListener('load', () => { st.targetVisible = undefined; });
     st.close = close;
   }
 
@@ -1813,8 +2245,8 @@ function openBubbleModal(bubbleEl, scanResult, bubbleText, anchorEl = null) {
 
   const r = (anchorEl && anchorEl.getBoundingClientRect) ? anchorEl.getBoundingClientRect() : bubbleEl.getBoundingClientRect();
   const padding = 12;
-  const modalW = 290;
-  const modalH = 300;
+  const modalW = Math.min(380, window.innerWidth - 24);
+  const modalH = suriinInlineBounds(window.innerWidth, window.innerHeight).height;
   const chatRoot = bubbleEl.closest('[data-suriin-fb-chatbox-root="1"], [data-pagelet^="ChatTab"], [role="dialog"]');
   const chatRect = chatRoot?.getBoundingClientRect?.() || null;
   // On Messenger the bubble is a full-width row — use the icon rect as the
@@ -1873,12 +2305,15 @@ function openBubbleModal(bubbleEl, scanResult, bubbleText, anchorEl = null) {
         iconHost: st.icon || null,
         reportedKey: _rKey,
         positionModal: () => {
-          const h = parseInt(st.iframe.style.height, 10) || 300;
-          const topNow = parseInt(st.modalContainer.style.top, 10) || 0;
-          const maxTop = (window.innerHeight || 700) - h - 12;
-          if (topNow > maxTop) {
-            st.modalContainer.style.setProperty('top', `${Math.max(12, maxTop)}px`, 'important');
+          const bounds = suriinInlineBounds(window.innerWidth,window.innerHeight,
+            parseFloat(st.modalContainer.style.left),parseFloat(st.modalContainer.style.top));
+          for (const key of ['width','height']) {
+            st.iframe.style.setProperty(key,bounds[key]+'px','important');
+            st.iframe.parentElement.style.setProperty(key,bounds[key]+'px','important');
           }
+          for (const key of ['left','top']) st.modalContainer.style.setProperty(key,bounds[key]+'px','important');
+          const r = bubbleEl.getBoundingClientRect();
+          st.iframe.contentWindow?.postMessage({type:'SURIIN_TARGET_VISIBILITY',visible:r.bottom>0 && r.top<window.innerHeight && r.right>0 && r.left<window.innerWidth},'*');
         }
       });
     }
@@ -1916,48 +2351,120 @@ function applyChatHighlightMarks(marks) {
   }
 }
 
+const _manualEvidenceNodes = new Map();
+let _manualEvidenceLocation = '';
+let _manualConversationToken = '';
+let _manualRedact = null;
+let _manualRoot = null;
+function isCurrentAnonymousChat(token) {
+  return globalThis.SuriinAutoConversation?.isCurrent?.(token) || (token === _manualConversationToken && location.href === _manualEvidenceLocation &&
+    getActiveChatThreads({onlyVisible:true})[0] === _manualRoot);
+}
+let _clearEvidenceOverlay = null;
+function showTemporaryEvidenceOverlay(node, token) {
+  _clearEvidenceOverlay?.();
+  const overlay = document.createElement('div');
+  overlay.setAttribute('data-suriin-overlay','supporting-evidence');
+  overlay.setAttribute('aria-hidden','true');
+  overlay.style.cssText = 'position:fixed!important;pointer-events:none!important;z-index:2147483647!important;border:2px solid #c4b5fd!important;background:rgba(139,92,246,.07)!important;transition:opacity 350ms ease;opacity:1;box-shadow:0 0 0 1px rgba(109,40,217,.2)!important;border-radius:8px!important;box-sizing:border-box!important;';
+  document.documentElement.appendChild(overlay);
+  let frame, timer;
+  const clear = () => {
+    cancelAnimationFrame(frame); clearTimeout(timer); overlay.remove();
+    if (_clearEvidenceOverlay === clear) _clearEvidenceOverlay = null;
+  };
+  _clearEvidenceOverlay = clear;
+  const position = () => {
+    if (!node.isConnected || !isCurrentAnonymousChat(token)) { clear(); return; }
+    const r = node.getBoundingClientRect();
+    const left = Math.max(3,r.left-4), top = Math.max(3,r.top-4);
+    const right = Math.min(window.innerWidth-3,r.right+4), bottom = Math.min(window.innerHeight-3,r.bottom+4);
+    overlay.style.setProperty('display',right>left && bottom>top ? 'block':'none','important');
+    for (const [key,value] of Object.entries({left,top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)})) overlay.style.setProperty(key,value+'px','important');
+    frame = requestAnimationFrame(position);
+  };
+  position();
+  timer = setTimeout(() => {
+    overlay.style.setProperty('opacity','0','important');
+    timer = setTimeout(clear,350);
+  },3650);
+}
+
+function highlightConversationEvidence(ref, token) {
+  if (!isCurrentAnonymousChat(token)) return false;
+  const auto = globalThis.SuriinAutoConversation?.locate?.(ref, token);
+  if (auto) {
+    const zones = [...auto.node.querySelectorAll('[dir="auto"]')];
+    const matches = zones.filter(el => sanitizeScanText(el.textContent) === sanitizeScanText(auto.record.text));
+    const target = matches.find(el => !matches.some(other => other !== el && el.contains(other))) || auto.node;
+    showTemporaryEvidenceOverlay(target, token); target.scrollIntoView({block:'center',behavior:'smooth'}); return true;
+  }
+  const item = _manualEvidenceNodes.get(ref);
+  if (!item || !item.node.isConnected || !item.root.isConnected) return false;
+  const current = SuriinMessageCollector.collect(item.root, item.record.conversation_id);
+  const matches = current.filter(r => r.message_id === item.record.message_id && r.text === item.record.text && r.sender_id === item.record.sender_id);
+  if (matches.length !== 1 || matches[0].node !== item.node) return false;
+  const zones = [...item.node.querySelectorAll('[data-testid="message-text"], [data-ad-preview="message"], [dir="auto"]')];
+  const normalized = value => String(value || '').replace(/\s+/g,' ').trim();
+  const exact = zones.filter(el => normalized(el.textContent) === normalized(item.record.text));
+  const textNode = exact.find(el => !exact.some(other => other !== el && el.contains(other)));
+  // Anchor to this message's text container, never the full-width sender row.
+  const target = textNode || item.node;
+  showTemporaryEvidenceOverlay(target, token);
+  target.scrollIntoView({block:'center', behavior:'smooth'});
+  return true;
+}
+
 async function scanCurrentChatAndHighlight(opts = {}) {
+  SuriinAutoConversation.stop();
   _manualScanActive = true;
-  _clearSuriinScanUi({ clearQueue: true });
-  // Give React/SPA frameworks a tick to flush any re-renders triggered by the
-  // DOM cleanup above before we query for fresh bubble elements.
-  await new Promise(r => setTimeout(r, 80));
-  const onlyVisible = opts.onlyVisible !== false;
-  const limitPerThread = Number.isFinite(opts.limitPerThread) ? Math.max(1, Math.floor(opts.limitPerThread)) : 60;
-
-  const threads = getActiveChatThreads({ onlyVisible });
-  if (!threads.length) {
-    _manualScanActive = false;
-    return {
-      overallStatus: 'SAFE',
-      overallScore: 0,
-      totalBubblesScanned: 0,
-      threatCount: 0,
-      warningCount: 0,
-      criticalCount: 0,
-      marks: []
-    };
-  }
-
-  const sessionId = `manual_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  const session = _ensureSession(sessionId);
-
-  for (const threadEl of threads) {
-    const bubbles = getChatBubblesInThread(threadEl, { onlyVisible, limit: limitPerThread });
-    for (const bubbleEl of bubbles) {
-      enqueueChatBubbleScan(bubbleEl, { threadEl, sessionId });
-    }
-  }
-
-  if (session.pending === 0) {
-    _finishSessionIfDone(sessionId);
-  }
-
+  const threads = getActiveChatThreads({onlyVisible: true}).slice(0, 1);
+  resetSuriinScanState(threads);
+  _clearEvidenceOverlay?.();
+  _manualEvidenceNodes.clear();
+  _manualEvidenceLocation = location.href;
+  _manualConversationToken = crypto.randomUUID();
+  const scanToken = _manualConversationToken;
   try {
-    return await session.promise;
-  } finally {
-    _manualScanActive = false;
-  }
+    const root = threads[0];
+    _manualRoot = root;
+    const conversationId = root ? SuriinAutoConversation.identity(root) : 'unavailable';
+    const records = root ? SuriinMessageCollector.collect(root, conversationId) : [];
+    const originals = new Map();
+    const anonymous = SuriinConversationReview.anonymize(records, scanToken, originals);
+    if (scanToken === _manualConversationToken) _manualRedact = anonymous.redact;
+    const review = SuriinConversationReview.prepare(anonymous.messages);
+    const results = [], evidenceItems = [];
+    for (const messages of review.groups) {
+      let result;
+      try { result = await _callBackgroundScan(messages.map(r => r.text).join('\n'), 1, true); } catch { result = null; }
+      if (!result?.success) { review.coverage.failed += messages.length; continue; }
+      result = SuriinPrivacy.cleanTree(result, anonymous.redact);
+      try { results.push({...SuriinRisk.normalize(result), sender_id:messages[0].sender_id, message_ids:messages.map(r => r.message_id), input_text:messages.map(r => r.text).join('\n')}); }
+      catch { review.coverage.failed += messages.length; continue; }
+      review.coverage.analyzed += messages.length;
+      evidenceItems.push(...SuriinConversationReview.evidence(messages, result));
+    }
+    evidenceItems.sort((a,b) => a.order-b.order);
+    for (const evidence of evidenceItems) {
+      const record = originals.get(evidence.local_ref);
+      if (record && scanToken === _manualConversationToken) _manualEvidenceNodes.set(evidence.local_ref, {node:record.node, root, record});
+    }
+    const aggregate = SuriinRisk.aggregate(results);
+    const targetIds = new Set();
+    for (const result of results) {
+      if (SuriinRisk.status(result) === 'safe') continue;
+      const supported = evidenceItems.filter(item => result.message_ids.includes(item.message_id));
+      for (const id of supported.length ? supported.map(item => item.message_id) : result.message_ids) targetIds.add(id);
+    }
+    const targets = review.messages.filter(r => targetIds.has(r.message_id));
+    const reportKeys = await Promise.all(targets.map(r => SuriinAutoConversation.reportKey(conversationId, originals.get(r.local_ref).message_id)));
+    const conversation = {report_keys:reportKeys, privacy_version:2, scan_token:scanToken, is_group:anonymous.is_group,
+      messages:review.messages, evidence_items:evidenceItems, assessments:results, coverage:review.coverage};
+    return {overallStatus:aggregate?.risk_level || 'UNAVAILABLE', worstResult:aggregate,
+      totalBubblesScanned:review.coverage.analyzed, threatCount:aggregate && SuriinRisk.status(aggregate) !== 'safe' ? 1 : 0,
+      flaggedResults:[], marks:[], conversation};
+  } finally { _manualScanActive = false; }
 }
 
 /**
@@ -2939,64 +3446,18 @@ function _scheduleIdleScan() {
  * When new text appears (SPA navigation, infinite scroll, dynamic content),
  * it is throttled and sent to the background mock scan API.
  */
-function startAutoScanObserver() {
-  if (_autoScanObserverActive) return;
+async function startAutoScanObserver() {
+  const stored = await chrome.storage.local.get(['suriin_user_role','suriin_auto_scan_enabled']);
+  if (stored.suriin_user_role === 'admin' || !stored.suriin_auto_scan_enabled) return;
   _autoScanObserverActive = true;
-
-  if (_autoScanObserver) {
-    try { _autoScanObserver.disconnect(); } catch { }
-    _autoScanObserver = null;
-  }
-
-  _autoScanObserver = new MutationObserver((mutationList) => {
-    const newBubbleEls = new Set();
-    for (const m of mutationList) {
-      if (m.type !== 'childList') continue;
-      for (const n of m.addedNodes) {
-        if (!n) continue;
-        if (n.nodeType === Node.ELEMENT_NODE) {
-          const el = /** @type {Element} */ (n);
-          try { if (isInsideEditableContext(el)) continue; } catch { }
-          for (const sel of _SURIIN_CHAT_BUBBLE_SELECTORS) {
-            try {
-              if (el.matches && el.matches(sel) && _isChatSurface(el)) newBubbleEls.add(el);
-              el.querySelectorAll && el.querySelectorAll(sel).forEach(b => {
-                if (_isChatSurface(b)) newBubbleEls.add(b);
-              });
-            } catch { }
-          }
-          try {
-            const zones = (el.matches && el.matches('[dir="auto"]'))
-              ? [el]
-              : Array.from(el.querySelectorAll ? el.querySelectorAll('[dir="auto"]') : []);
-            for (const zone of zones) {
-              if (!_isChatTextZone(zone)) continue;
-              const text = (zone.textContent || '').trim();
-              if (text.length < 5) continue;
-              _findBubblesBottomUp(zone.parentElement || zone, { onlyVisible: false, limit: 5 })
-                .forEach(b => newBubbleEls.add(b));
-            }
-          } catch { }
-        }
-      }
-    }
-    if (newBubbleEls.size === 0) return;
-    for (const bubbleEl of newBubbleEls) {
-      const threadEl = _getThreadForBubble(bubbleEl);
-      if (!threadEl) continue;
-      enqueueChatBubbleScan(bubbleEl, { threadEl });
-    }
-  });
-
-  _autoScanObserver.observe(document.body, { childList: true, subtree: true });
-  startSpaRouteListener();
-  void runAutoScanWithHighlighting();
+  SuriinAutoConversation.start();
 }
 
 /**
  * Stops the MutationObserver and cleans up timers.
  */
 function stopAutoScanObserver() {
+  SuriinAutoConversation.stop();
   if (_autoScanObserver) {
     _autoScanObserver.disconnect();
     _autoScanObserver = null;
@@ -3244,7 +3705,6 @@ async function scanAndHighlightChunksWithContext(items) {
         const label = result.triggerWords?.length
           ? `triggerWords=[${result.triggerWords.join(',')}]`
           : result.status;
-        console.log(`[SuriinAI] Flagged (${label}):`, text.substring(0, 50) + '\u2026');
         highlightAndInjectUI(text, result);
       }
     } catch (err) {
@@ -3264,16 +3724,7 @@ async function scanAndHighlightChunksWithContext(items) {
  * thread/post, and scans each chunk using the concatenated buffer as context.
  */
 async function runAutoScanWithHighlighting() {
-  if (_manualScanActive) return;
-  const threads = getActiveChatThreads({ onlyVisible: true });
-  if (!threads.length) return;
-
-  for (const threadEl of threads) {
-    const bubbles = getChatBubblesInThread(threadEl, { onlyVisible: true, limit: 40 });
-    for (const bubbleEl of bubbles) {
-      enqueueChatBubbleScan(bubbleEl, { threadEl });
-    }
-  }
+  if (_autoScanObserverActive) SuriinAutoConversation.process();
 }
 
 // ── AUTO-SCAN STATE LISTENER ──────────────────────────────────────────────────
@@ -3329,15 +3780,71 @@ chrome.storage.local.get(_SURIIN_REPORTED_TEXTS_KEY, (stored) => {
   });
 });
 
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && changes[_SURIIN_REPORTED_TEXTS_KEY]) {
+    const newVal = changes[_SURIIN_REPORTED_TEXTS_KEY].newValue || {};
+    Object.entries(newVal).forEach(([key, val]) => {
+      const successType = typeof val === 'string' ? val : (val?.type || 'report');
+      if (successType && !_inlineSuccessByReportedKey.has(key)) {
+        _inlineSuccessByReportedKey.set(key, successType);
+        
+        // 1. Update bubble overlays
+        for (const [, co] of _inlineContextToCo.entries()) {
+          if (co.reportedKey === key) {
+            co.inlineSuccessType = successType;
+            _applyGreenShield(co);
+            if (co.iframe?.contentWindow) {
+              co.iframe.contentWindow.postMessage({ type: 'SURIIN_INLINE_SUCCESS_EXTERNAL', successType }, '*');
+            }
+          }
+        }
+        
+        // 2. Update non-bubble overlays
+        for (const [, co] of _containerOverlays.entries()) {
+          if (co.reportedKey === key) {
+            co.inlineSuccessType = successType;
+            _applyGreenShield(co);
+            if (co.iframe?.contentWindow) {
+              co.iframe.contentWindow.postMessage({ type: 'SURIIN_INLINE_SUCCESS_EXTERNAL', successType }, '*');
+            }
+          }
+        }
+        
+        // 3. Update matching bubble icons in _suriinBubbleUi
+        for (const [bubbleEl, st] of _suriinBubbleUi.entries()) {
+          const _rKey = _makeReportedKey(bubbleEl, st.bubbleText || '');
+          if (_rKey === key) {
+            if (st.icon) {
+              _applyGreenShield({ iconHost: st.icon });
+            }
+            const inlineId = _makeInlineContextId(bubbleEl, 'bubble', st.bubbleText);
+            const co = _inlineContextToCo.get(inlineId);
+            if (co) {
+              co.inlineSuccessType = successType;
+              if (co.iframe?.contentWindow) {
+                co.iframe.contentWindow.postMessage({ type: 'SURIIN_INLINE_SUCCESS_EXTERNAL', successType }, '*');
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+});
+
 /**
  * Applies the green shield icon and border to a ContainerOverlay record.
  * @param {Object} co
  */
 function _applyGreenShield(co) {
   if (!co || !co.iconHost) return;
-  co.iconHost.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>';
-  co.iconHost.style.setProperty('border-color', 'rgba(34,197,94,0.5)', 'important');
-  co.iconHost.style.setProperty('box-shadow', '0 2px 8px rgba(0,0,0,0.4), 0 0 12px rgba(34,197,94,0.3)', 'important');
+  if (co.iconHost.querySelector('[data-reported-badge]')) return;
+  const badge = document.createElement('span');
+  badge.dataset.reportedBadge = '1';
+  badge.textContent = '✓ Reported';
+  badge.style.cssText = 'position:absolute;right:100%;bottom:100%;background:#143322;color:#86efac;border-radius:8px;padding:2px 5px;font:600 11px/1.4 system-ui;white-space:nowrap;pointer-events:none';
+  co.iconHost.appendChild(badge);
+  co.iconHost.setAttribute('aria-label','View scan result, reported');
 }
 
 function _hash32(str) {
@@ -3356,9 +3863,22 @@ function _makeInlineContextId(containerEl, seed, targetText) {
   return `ctx_${_hash32(raw)}`;
 }
 
+let reportOwner = '';
+chrome.storage.local.get('suriin_user_uid', value => { reportOwner = value.suriin_user_uid || ''; });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.suriin_user_uid) {
+    reportOwner = changes.suriin_user_uid.newValue || '';
+    document.querySelectorAll('[data-reported-badge]').forEach(badge => badge.remove());
+  }
+});
 function _makeReportedKey(_containerEl, targetText) {
+  if (_containerEl?.dataset.suriinReportKey) return reportOwner + '|' + _containerEl.dataset.suriinReportKey;
+  let host = location.hostname.replace(/^www\./i, '').toLowerCase();
+  if (host.includes('facebook.com') || host.includes('messenger.com')) {
+    host = 'facebook.com';
+  }
   const t = String(targetText || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return `${location.hostname}|rp|${_fnv1a(t)}`;
+  return `${host}|rp|${_fnv1a(t)}`;
 }
 
 function _attachInlineMessageListener() {
@@ -3382,12 +3902,14 @@ function _attachInlineMessageListener() {
           }
         }
       }
+      if (!co && ev?.source) co = [..._inlineContextToCo.values()].find(entry => entry.iframe?.contentWindow === ev.source);
       if (!co || !co.iframe) return;
-      const maxH = Math.max(220, Math.min((window.screen.availHeight || window.innerHeight || 700) - 8, 900));
-      const clamped = Math.max(160, Math.min(h || 0, maxH));
+      const maxH = Math.max(220, Math.min((window.innerHeight || 700) - 24, 900));
+      const clamped = suriinInlineBounds(window.innerWidth, window.innerHeight).height;
       if (!clamped) return;
       co.iframe.style.setProperty('height', `${clamped}px`, 'important');
       if (co.modalWrapper) co.modalWrapper.style.setProperty('height', `${clamped}px`, 'important');
+      if (co.modalContainer) co.modalContainer.style.setProperty('height', `${clamped}px`, 'important');
       if (co.positionModal && co.modalOpen) co.positionModal();
       return;
     }
@@ -3402,9 +3924,21 @@ function _attachInlineMessageListener() {
             break;
           }
         }
+        if (!co) {
+          for (const [, _co] of _inlineContextToCo) {
+            if (_co?.iframe?.contentWindow && _co.iframe.contentWindow === ev.source) {
+              co = _co;
+              break;
+            }
+          }
+        }
       }
-      if (co && typeof co.closeModal === 'function') {
-        co.closeModal();
+      if (co) {
+        if (typeof co.closeModal === 'function') {
+          co.closeModal();
+        } else if (co.modalContainer) {
+          co.modalContainer.style.setProperty('display', 'none', 'important');
+        }
       } else if (typeof _activeSuriinInlineClose === 'function') {
         const close = _activeSuriinInlineClose;
         _activeSuriinInlineClose = null;
@@ -3450,11 +3984,31 @@ function _attachInlineMessageListener() {
         co.inlineSuccessType = successType;
         _applyGreenShield(co);
       }
-      // Apply green shield to ALL other overlay instances on this page
+      // Apply green shield and post success message to ALL other overlays on this page
       for (const [, _allCo] of _containerOverlays) {
-        if (_allCo === co) continue;
+        if (_allCo === co || _allCo.reportedKey !== co.reportedKey) continue;
         _allCo.inlineSuccessType = successType;
         _applyGreenShield(_allCo);
+        if (_allCo.iframe?.contentWindow) {
+          _allCo.iframe.contentWindow.postMessage({ type: 'SURIIN_INLINE_SUCCESS_EXTERNAL', successType }, '*');
+        }
+      }
+      for (const [, _allCo] of _inlineContextToCo) {
+        if (_allCo === co || _allCo.reportedKey !== co.reportedKey) continue;
+        _allCo.inlineSuccessType = successType;
+        _applyGreenShield(_allCo);
+        if (_allCo.iframe?.contentWindow) {
+          _allCo.iframe.contentWindow.postMessage({ type: 'SURIIN_INLINE_SUCCESS_EXTERNAL', successType }, '*');
+        }
+      }
+      // Swap matching bubble icons in _suriinBubbleUi
+      for (const [bubbleEl, st] of _suriinBubbleUi.entries()) {
+        const _rKey = _makeReportedKey(bubbleEl, st.bubbleText || '');
+        if (_rKey === co.reportedKey) {
+          if (st.icon) {
+            _applyGreenShield({ iconHost: st.icon });
+          }
+        }
       }
     }
   }, true);
@@ -3554,10 +4108,19 @@ function highlightAndInjectUI(targetText, scanResult) {
     let created = 0;
     for (const textNode of matchingNodes) {
       if (_highlightedTextNodes.has(textNode)) continue;
+      // CRITICAL FIX: Check data-suriin-checked attribute to prevent duplicates across re-renders
+      if (textNode.parentElement && textNode.parentElement.hasAttribute('data-suriin-checked')) continue;
       if (isInsideEditableContext(textNode)) continue;
       if (restrictFacebookChatbox && !_isInsideActiveFacebookChatbox(textNode.parentElement)) continue;
-      if (!_isChatSurface(textNode.parentElement)) continue;
-      console.log('[SuriinAI] Injecting highlight for:', keyword, '|', textNode.textContent.substring(0, 40));
+      // Walk up ancestors to check if text node is inside a chat surface
+      let _inChat = _isChatSurface(textNode.parentElement);
+      if (!_inChat) {
+        let _anc = textNode.parentElement?.parentElement;
+        for (let _d = 0; _d < 8 && _anc && _anc !== document.body; _d++, _anc = _anc.parentElement) {
+          if (_isChatSurface(_anc)) { _inChat = true; break; }
+        }
+      }
+      if (!_inChat) continue;
       _createOverlayForNode(textNode, keyword, targetText, scanResult);
       created++;
     }
@@ -3568,9 +4131,19 @@ function highlightAndInjectUI(targetText, scanResult) {
       const rangeMatches = findTextRangeAcrossNodes(keyword);
       for (const { range, anchorNode } of rangeMatches) {
         if (_highlightedTextNodes.has(anchorNode)) continue;
+        // CRITICAL FIX: Check data-suriin-checked attribute to prevent duplicates across re-renders
+        if (anchorNode.parentElement && anchorNode.parentElement.hasAttribute('data-suriin-checked')) continue;
         if (isInsideEditableContext(anchorNode)) continue;
         if (restrictFacebookChatbox && !_isInsideActiveFacebookChatbox(anchorNode.parentElement)) continue;
-        if (!_isChatSurface(anchorNode.parentElement)) continue;
+        // Walk up ancestors to check if text node is inside a chat surface
+        let _inChat = _isChatSurface(anchorNode.parentElement);
+        if (!_inChat) {
+          let _anc = anchorNode.parentElement?.parentElement;
+          for (let _d = 0; _d < 8 && _anc && _anc !== document.body; _d++, _anc = _anc.parentElement) {
+            if (_isChatSurface(_anc)) { _inChat = true; break; }
+          }
+        }
+        if (!_inChat) continue;
         _createOverlayForNode(anchorNode, keyword, targetText, scanResult, range);
       }
     }
@@ -3601,7 +4174,15 @@ function _createOverlayForNode(textNode, searchStr, targetText, scanResult, preb
   // Resolve the semantic container this text lives inside
   const containerEl = _getContainerElement(textNode);
   if (_shouldRestrictToFacebookChatbox() && !_isInsideActiveFacebookChatbox(containerEl)) return;
-  if (!_isChatSurface(containerEl)) return;
+  // Check if containerEl or any ancestor is a chat surface
+  let _containerInChat = _isChatSurface(containerEl);
+  if (!_containerInChat) {
+    let _anc = containerEl.parentElement;
+    for (let _d = 0; _d < 10 && _anc && _anc !== document.body; _d++, _anc = _anc.parentElement) {
+      if (_isChatSurface(_anc)) { _containerInChat = true; break; }
+    }
+  }
+  if (!_containerInChat) return;
 
   // For Facebook chatboxes, avoid creating a second overlay system on top of the
   // per-bubble UI from applyBubbleRiskUI. If this text lives inside a chat bubble
@@ -3640,7 +4221,11 @@ function _createOverlayForNode(textNode, searchStr, targetText, scanResult, preb
     co.highlights.set(searchStr, he);
     _highlightedTextNodes.add(textNode);
     // Register parent element for hover detection
-    if (he.textNode.parentElement) _textParentToIconHost.set(he.textNode.parentElement, co.iconHost);
+    if (he.textNode.parentElement) {
+      _textParentToIconHost.set(he.textNode.parentElement, co.iconHost);
+      // CRITICAL FIX: Mark element with data-suriin-checked for persistent state across re-renders
+      he.textNode.parentElement.setAttribute('data-suriin-checked', 'true');
+    }
     return;
   }
 
@@ -3716,14 +4301,13 @@ function _createOverlayForNode(textNode, searchStr, targetText, scanResult, preb
   iconHost.setAttribute('data-suriin-overlay', 'icon');
   iconHost.setAttribute('data-suriin-id', searchStr.substring(0, 20));
   // Set icon SVG based on success/severity state
-  const _iconColor = inlineSuccessType ? '#22C55E' : (isCritical ? '#EF4444' : '#FBBF24');
-  const _iconBorder = inlineSuccessType ? 'rgba(34,197,94,0.5)' : (isCritical ? 'rgba(239,68,68,0.5)' : 'rgba(251,191,36,0.5)');
-  const _iconSvg = inlineSuccessType
-    ? `<svg viewBox="0 0 24 24" fill="none" stroke="${_iconColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>`
-    : isCritical
+  const _iconColor = isCritical ? '#EF4444' : '#FBBF24';
+  const _iconBorder = isCritical ? 'rgba(239,68,68,0.5)' : 'rgba(251,191,36,0.5)';
+  const _iconSvg = isCritical
     ? `<svg viewBox="0 0 24 24" fill="none" stroke="${_iconColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
     : `<svg viewBox="0 0 24 24" fill="none" stroke="${_iconColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
   iconHost.innerHTML = _iconSvg;
+  if (inlineSuccessType) _applyGreenShield({iconHost});
   iconHost.style.cssText = `
     position: fixed !important;
     top: ${cRect.top}px !important;
@@ -3769,7 +4353,7 @@ function _createOverlayForNode(textNode, searchStr, targetText, scanResult, preb
     z-index: 2147483647 !important;
     pointer-events: auto !important;
     display: none !important;
-    width: 290px !important;
+    width: min(380px, calc(100vw - 24px)) !important;
     visibility: visible !important;
     opacity: 0 !important;
     transition: opacity 0.18s ease !important;
@@ -3840,8 +4424,8 @@ function _createOverlayForNode(textNode, searchStr, targetText, scanResult, preb
     modalContainer.style.setProperty('pointer-events', 'auto', 'important');
     modalContainer.style.setProperty('opacity', '0', 'important');
     // Reset iframe + wrapper height to a baseline; resize messages correct this quickly
-    if (co.iframe) co.iframe.style.setProperty('height', '300px', 'important');
-    if (co.modalWrapper) co.modalWrapper.style.setProperty('height', '300px', 'important');
+    if (co.iframe) co.iframe.style.setProperty('height', suriinInlineBounds(window.innerWidth, window.innerHeight).height + 'px', 'important');
+    if (co.modalWrapper) co.modalWrapper.style.setProperty('height', suriinInlineBounds(window.innerWidth, window.innerHeight).height + 'px', 'important');
   }
 
   co.closeModal = closeModalSoft;
@@ -3860,7 +4444,7 @@ function _createOverlayForNode(textNode, searchStr, targetText, scanResult, preb
     modalContainer.style.setProperty('left', '0px', 'important');
 
     const mRect = modal.getBoundingClientRect();
-    const modalWidth = mRect.width || 290;
+    const modalWidth = mRect.width || Math.min(380, window.innerWidth - 24);
     // Use the live iframe height for vertical placement — the iframe is resized
     // by SURIIN_INLINE_RESIZE messages, so this always reflects actual content height.
     const iframeH = co.iframe ? (parseFloat(co.iframe.style.height) || 0) : 0;
@@ -4874,6 +5458,8 @@ function findAllTextNodesContaining(searchStr, wordBoundaryRe = null) {
   let node;
   while ((node = walker.nextNode())) {
     if (_highlightedTextNodes.has(node)) continue;
+    // CRITICAL FIX: Skip if parent has data-suriin-checked attribute (persistent across re-renders)
+    if (node.parentElement && node.parentElement.hasAttribute('data-suriin-checked')) continue;
     // Use case-insensitive matching in both paths so 'test-scam' matches 'Test-scam' etc.
     const matches = wordBoundaryRe
       ? wordBoundaryRe.test(node.textContent)
@@ -4995,30 +5581,18 @@ function findTextRangeAcrossNodes(searchStr, ignoreHighlighted = false) {
 }
 
 function normalizeAutoScanResultForPopup(scanResult, targetText) {
-  const overallRaw = String(scanResult?.overall_status || scanResult?.risk_status || scanResult?.status || '').trim();
-  const overallUpper = overallRaw.toUpperCase();
-
-  let status = String(scanResult?.status || '').trim().toLowerCase();
-  if (!status) {
-    if (overallUpper === 'CRITICAL') status = 'critical';
-    else if (overallUpper === 'WARNING') status = 'warning';
-    else if (overallUpper === 'SAFE') status = 'safe';
-    else status = 'warning';
-  }
-
-  let scorePct = null;
-  if (typeof scanResult?.overall_score === 'number') scorePct = scanResult.overall_score;
-  else if (typeof scanResult?.score === 'number') scorePct = scanResult.score;
-  if (!Number.isFinite(scorePct)) scorePct = null;
-  if (scorePct === null) scorePct = status === 'critical' ? 100 : (status === 'warning' ? 75 : 0);
-  scorePct = Math.max(0, Math.min(100, Math.round(scorePct)));
-  const confidence = Math.max(0, Math.min(1, scorePct / 100));
+  const normalized = SuriinRisk.normalize(scanResult);
+  const overallUpper = normalized.risk_level;
+  const status = normalized.status;
+  const scorePct = normalized.final_risk_score;
+  const confidence = scorePct / 100;
 
   const watchlist = (scanResult?.watchlist && typeof scanResult.watchlist === 'object') ? scanResult.watchlist : null;
   const ai_scan = (scanResult?.ai_scan && typeof scanResult.ai_scan === 'object') ? scanResult.ai_scan : null;
 
   // Build a 2-key breakdown for any legacy UI pieces still expecting it.
   const breakdown = {
+    ...(scanResult.breakdown || {}),
     message_tone: {
       is_flagged: String(ai_scan?.status || '').toUpperCase() === 'SUSPICIOUS',
       severity: String(ai_scan?.status || '').toUpperCase() === 'SUSPICIOUS' ? 'warning' : 'safe',
@@ -5028,7 +5602,7 @@ function normalizeAutoScanResultForPopup(scanResult, targetText) {
     },
     gov_records: {
       is_flagged: String(watchlist?.status || '').toUpperCase() === 'MATCHED',
-      severity: String(watchlist?.status || '').toUpperCase() === 'MATCHED' ? 'critical' : 'safe',
+      severity: String(watchlist?.status || '').toUpperCase() === 'MATCHED' ? 'warning' : 'safe',
       display_text: watchlist?.detail || (String(watchlist?.status || '').toUpperCase() === 'MATCHED'
         ? 'Matched an official SEC/DTI watchlist item.'
         : 'No watchlist match found.')
@@ -5041,27 +5615,31 @@ function normalizeAutoScanResultForPopup(scanResult, targetText) {
       ? 'WARNING: AI flagged this message as suspicious.'
       : 'SAFE: No watchlist match and AI found no suspicious patterns.'));
 
+
   return {
-    text: targetText || '',
-    url: window.location.href || '',
+    ...normalized,
+    text: scanResult.conversation ? scanResult.text || '' : SuriinPrivacy.redactor([])(targetText || ''),
+    url: SuriinPrivacy.origin(window.location.href),
     confidence,
     score: scorePct,
     scorePct,
     status,
-    overall_status: overallUpper || (status === 'critical' ? 'CRITICAL' : (status === 'warning' ? 'WARNING' : 'SAFE')),
+    overall_status: overallUpper,
     overall_score: scorePct,
     watchlist,
     ai_scan,
+    sec_watchlist_hits: scanResult.sec_watchlist_hits || [],
     breakdown,
     message
   };
 }
 
 function createSuriinPopupIframeModal(scanResult, targetText, onClose) {
+  scanResult = SuriinRisk.normalize(scanResult);
   const modal = document.createElement('div');
   modal.style.cssText = `
-    width: 290px !important;
-    height: 300px !important;
+    width: min(380px, calc(100vw - 24px)) !important;
+    height: ${suriinInlineBounds(window.innerWidth, window.innerHeight).height}px !important;
     border-radius: 18px !important;
     overflow: hidden !important;
     pointer-events: auto !important;
@@ -5072,6 +5650,7 @@ function createSuriinPopupIframeModal(scanResult, targetText, onClose) {
 
   const closeBtn = document.createElement('button');
   closeBtn.textContent = '✕';
+  closeBtn.setAttribute('aria-label','Close scan popup');
   closeBtn.style.cssText = `
     position: absolute !important;
     top: 8px !important;
@@ -5101,8 +5680,8 @@ function createSuriinPopupIframeModal(scanResult, targetText, onClose) {
 
   const iframe = document.createElement('iframe');
   iframe.style.cssText = `
-    width: 290px !important;
-    height: 300px !important;
+    width: min(380px, calc(100vw - 24px)) !important;
+    height: ${suriinInlineBounds(window.innerWidth, window.innerHeight).height}px !important;
     border: 0 !important;
     display: block !important;
     border-radius: 18px !important;
@@ -5175,12 +5754,11 @@ function createSuriinPopupIframeModal(scanResult, targetText, onClose) {
  * @returns {{ modal: HTMLElement, closeBtn: HTMLElement }}
  */
 function createSuriinInlineModal(scanResult, targetText, onClose) {
+  scanResult = SuriinRisk.normalize(scanResult);
   const { score, status, breakdown } = scanResult;
-
-  const severityEmoji = { danger: '🔴', warning: '🟡', safe: '🟢' };
-  const statusLabel = { critical: 'CRITICAL RISK', uncertain: 'Review Needed', safe: 'Low Risk' };
+  const severityEmoji = { danger: '🔴', critical: '🔴', warning: '🟡', safe: '🟢' };
   const isCritical = status === 'critical';
-  const isActionable = status === 'critical' || status === 'uncertain';
+  const isActionable = isCritical || status === 'warning';
 
   // ── Shared helpers ─────────────────────────────────────────────────────────
   const S = (el, css) => { el.style.cssText = css; return el; };
@@ -5236,6 +5814,7 @@ function createSuriinInlineModal(scanResult, targetText, onClose) {
   `));
   closeBtn.setAttribute('data-suriin-close', 'true');
   closeBtn.textContent = '✕';
+  closeBtn.setAttribute('aria-label','Close scan popup');
   closeBtn.onmouseenter = () => {
     closeBtn.style.setProperty('background', 'rgba(255,255,255,0.1)', 'important');
     closeBtn.style.setProperty('color', '#eeeef4', 'important');
@@ -5263,9 +5842,9 @@ function createSuriinInlineModal(scanResult, targetText, onClose) {
     box-sizing: border-box;
   `));
   const statusLbl = mk('span', 'font-weight:600 !important;');
-  statusLbl.textContent = statusLabel[status] || status;
+  statusLbl.textContent = SuriinRisk.presentation(scanResult).label;
   const scoreSpan = mk('span', 'font-weight:700 !important;font-size:12px !important;');
-  scoreSpan.textContent = `Score: ${score}%`;
+  scoreSpan.textContent = `Risk score: ${score}/100`;
   statusBar.append(statusLbl, scoreSpan);
   view1.appendChild(statusBar);
 
@@ -5296,7 +5875,7 @@ function createSuriinInlineModal(scanResult, targetText, onClose) {
     const btnRow = mk('div', imp('padding:8px 12px;border-top:1px solid rgba(255,255,255,0.05);box-sizing:border-box;pointer-events:auto;display:flex;flex-direction:column;gap:6px;'));
 
     // Expert Review button (uncertain status)
-    if (status === 'uncertain') {
+    if (status === 'warning') {
       const expertBtn = mk('button', imp(`
         width:100%;padding:8px 10px;border:none;border-radius:8px;
         font-size:11px;font-weight:600;cursor:pointer;
@@ -5520,3 +6099,7 @@ function injectSuriinStyles() {
   // Append to <html> instead of <head> to avoid Facebook stripping it
   (document.head || document.documentElement).appendChild(styleTag);
 }
+
+window.addEventListener('resize', () => {
+  for (const entry of _inlineContextToCo.values()) if (entry.modalOpen) entry.positionModal?.();
+});

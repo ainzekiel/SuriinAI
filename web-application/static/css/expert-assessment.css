@@ -1,0 +1,124 @@
+#expert-assessment { font:var(--font-sm)/1.65 var(--font-family); color:var(--clr-text-primary); }
+#expert-assessment>section { padding:20px 0; border-bottom:1px solid var(--clr-border); }
+#expert-assessment h3 { font-size:var(--font-base); margin:0 0 12px; } #expert-assessment h4 { font-size:var(--font-sm);margin:8px 0; }
+#expert-assessment p { margin:10px 0; overflow-wrap:anywhere; } #expert-assessment small { color:var(--clr-text-muted); }
+#expert-assessment details { padding:14px 16px; margin:10px 0; background:var(--clr-bg-input); border:1px solid var(--clr-border); border-radius:var(--radius-md); }
+#expert-assessment summary { cursor:pointer; font-weight:600; } #expert-assessment blockquote { white-space:pre-wrap; margin:14px 0; padding-left:12px; border-left:2px solid var(--clr-accent);overflow-wrap:anywhere; }
+.assessment-check+.assessment-check { border-top:1px solid var(--clr-border);margin-top:16px;padding-top:12px; }
+#expert-case-reference { overflow-wrap:anywhere; user-select:all; font-size:var(--font-sm); }
+#review-modal .modal-body { padding:24px; } #review-modal .modal-section { min-width:0; }
+#triage-table,#resolved-table { table-layout:auto!important; } #triage-table td,#resolved-table td { font-size:var(--font-sm); }
+
+.expert-platform-line {font-size:var(--font-sm);color:var(--clr-text-muted);margin:0 0 8px;}
+#expert-case-reference {color:var(--clr-text-muted);margin:0 0 8px;}
+#expert-save-status {font-size:var(--font-xs);max-width:190px;}
+#review-modal .modal-footer {flex-wrap:wrap;gap:10px;}
+
+/* Keep seven-column case tables contained, including long status labels. */
+.expert-table-scroll {width:100%;max-width:100%;overflow-x:auto;border-radius:var(--radius-md);}
+#triage-table,#resolved-table {width:100%;min-width:900px;table-layout:fixed!important;}
+#triage-table th,#triage-table td,#resolved-table th,#resolved-table td {box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;vertical-align:middle;}
+#triage-table th:last-child,#triage-table td:last-child {width:150px;}
+#triage-table .badge,#resolved-table .badge {display:inline-flex;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;line-height:1.4;text-align:left;}
+#triage-table tbody tr:focus-visible,#resolved-table tbody tr:focus-visible {outline:2px solid var(--clr-accent);outline-offset:-2px;}
+
+/* A single scrolling body keeps review actions and the close control accessible. */
+#review-modal {width:min(840px,calc(100vw - 32px));max-width:840px;max-height:calc(100dvh - 40px)!important;overflow:hidden!important;}
+#review-modal .modal-header,#review-modal .modal-footer {flex-shrink:0;background:var(--clr-bg-secondary);}
+#review-modal .modal-header {padding:20px 24px;gap:16px;align-items:flex-start;}
+#review-modal .modal-header>div {min-width:0;}
+#review-modal .modal-header__title {font-size:var(--font-lg);line-height:1.35;}
+#review-modal .modal-close {flex-shrink:0;}
+#review-modal .modal-body {min-height:0;overflow-y:auto;padding:24px;scrollbar-gutter:stable;}
+#review-modal .modal-body>.modal-section {padding:20px;border:1px solid var(--clr-border);border-radius:var(--radius-md);margin-bottom:16px;background:var(--clr-bg-glass);}
+#review-modal .modal-section__title {font-size:var(--font-sm);letter-spacing:.04em;margin-bottom:14px;}
+#review-modal label {display:block;font-size:var(--font-sm);font-weight:600;margin:12px 0 8px;}
+#review-modal input:not([type=hidden]),#review-modal textarea,#review-modal select {box-sizing:border-box;max-width:100%;font:inherit;font-size:var(--font-sm);line-height:1.6;}
+#review-modal .text-muted {font-size:var(--font-xs);line-height:1.6;margin:8px 0 16px;}
+#expert-assessment>section:first-child {border:1px solid var(--clr-border);border-left:3px solid var(--clr-accent);border-radius:var(--radius-md);padding:18px 20px;background:var(--clr-bg-input);}
+#expert-assessment>section:first-child>strong {display:inline-block;font-size:var(--font-base);margin-bottom:4px;}
+#expert-assessment details[open]>summary {padding-bottom:12px;border-bottom:1px solid var(--clr-border);margin-bottom:12px;}
+#expert-assessment summary:focus-visible {outline:2px solid var(--clr-accent);outline-offset:4px;border-radius:4px;}
+#expert-case-reference::before {content:'Case reference · ';font-weight:600;}
+#expert-case-reference {font-size:var(--font-xs);margin-bottom:18px;}
+#review-modal .modal-footer {padding:16px 24px!important;border-top:1px solid var(--clr-border);}
+#review-modal .modal-footer>div {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;}
+#review-modal [hidden] {display:none!important;}
+#expert-save-status:not(:empty) {flex-basis:100%;max-width:none;order:5;text-align:right;color:var(--clr-text-secondary);}
+@media(max-width:600px){
+ #review-modal {width:calc(100vw - 16px);max-height:calc(100dvh - 16px)!important;}
+ #review-modal .modal-header,#review-modal .modal-body {padding:16px;}
+ #review-modal .modal-body>.modal-section {padding:16px;}
+ #review-modal .modal-footer {padding:12px 16px!important;}
+ #review-modal .modal-footer>div {flex:1;}
+ #review-modal .modal-footer .btn {width:auto;flex:0 1 auto;}
+}
+
+#review-modal:has(.expert-review-layout) {max-width:1180px;width:min(1180px,calc(100vw - 32px));}
+.expert-review-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:24px;align-items:start;}
+.expert-evidence-column,.expert-review-column {min-width:0;}
+.expert-column-title {font-size:var(--font-base);font-weight:700;padding-bottom:12px;margin-bottom:16px;border-bottom:2px solid var(--clr-border);}
+.expert-review-column {border-left:1px solid var(--clr-border);padding-left:24px;}
+.expert-review-column>.modal-section {padding:16px;margin-bottom:16px!important;border:1px solid var(--clr-border);border-radius:var(--radius-md);}
+#expert-review-state {color:var(--clr-text-secondary);font-size:var(--font-sm);line-height:1.6;margin-bottom:16px;}
+.expert-message {border:1px solid var(--clr-border);border-radius:var(--radius-md);padding:14px;margin-top:12px;}
+#expert-assessment .expert-message-preview {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;margin:8px 0;}
+#expert-assessment .expert-message-preview[hidden] {display:none;}
+#expert-assessment .expert-message details {background:transparent;border:0;padding:0;margin:8px 0 0;}
+#expert-assessment .expert-message blockquote {margin:12px 0 0;}
+#expert-case-reference {display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
+#expert-case-reference::before {content:none;}
+#expert-case-menu {position:relative;}
+#expert-case-menu>button {position:absolute;right:0;bottom:calc(100% + 8px);background:var(--clr-bg-secondary);border:1px solid var(--clr-border);white-space:nowrap;box-shadow:var(--shadow-lg);}
+#modal-verdict-reason {width:100%;padding:12px;background:var(--clr-bg-input);color:var(--clr-text-primary);border:1px solid var(--clr-border);border-radius:var(--radius-sm);}
+#verdict-reason-error {color:var(--clr-critical);font-size:var(--font-sm);}
+#triage-table {min-width:940px;}
+#triage-table th:nth-child(7) {width:150px;}
+#triage-table td.expert-received {white-space:nowrap;max-width:none;overflow:visible;font-size:var(--font-sm);}
+.expert-received small,.expert-score {display:block;color:var(--clr-text-muted);font-size:var(--font-xs);margin-top:4px;}
+@media(min-width:1001px){
+ #review-modal:has(.expert-review-layout) .modal-body {overflow:hidden;display:flex;flex-direction:column;}
+ .expert-review-layout {min-height:0;flex:1;align-items:stretch;}
+ .expert-evidence-column,.expert-review-column {overflow-y:auto;scrollbar-gutter:stable;padding-right:8px;}
+}
+@media(max-width:1000px){.expert-review-layout {grid-template-columns:1fr;}.expert-review-column {border-left:0;padding-left:0;border-top:1px solid var(--clr-border);padding-top:20px;}}
+#expert-case-reference {margin-bottom:10px;}
+.expert-column-title {margin-bottom:10px;padding-bottom:8px;}
+#expert-assessment>section {padding:14px 0;}
+#expert-assessment>section:first-child {padding:14px 16px;}
+#expert-assessment h3 {margin-bottom:8px;}
+#expert-assessment p {margin:8px 0;}
+#expert-assessment details {padding:10px 12px;margin:8px 0;}
+.expert-review-column>.modal-section {padding:14px;}
+#review-modal .modal-section__title {margin-bottom:10px;}
+#review-modal {height:88dvh;max-height:88dvh!important;}
+#review-modal select,#review-modal select option {background-color:var(--clr-bg-secondary,#171724);color:var(--clr-text-primary,#f4f4f8);color-scheme:dark;}
+#review-modal select {width:100%;padding:10px 12px;border:1px solid var(--clr-border);border-radius:var(--radius-sm);min-width:0;}
+#tab-open-cases {background:none;border:0;border-bottom:2px solid transparent;color:var(--clr-text-secondary);padding:var(--space-sm) var(--space-md);font-size:var(--font-sm);font-weight:500;cursor:pointer;}
+#expert-assessment .expert-overall-risk {display:inline-flex;padding:6px 10px;border-radius:var(--radius-sm);}
+#expert-assessment .expert-overall-risk--critical {color:var(--clr-critical,#ef4444);background:rgba(239,68,68,.12);}
+#triage-table th:nth-child(4) {width:150px;}
+#triage-table td:nth-child(4) .badge {white-space:nowrap;gap:4px;}
+#review-modal .text-muted {font-style:normal;}
+
+/* Review fields share dimensions and theme tokens across verdicts. */
+#review-modal .expert-review-input {
+ width:100%;padding:12px;margin-top:8px;resize:vertical;min-height:110px;
+ background:var(--clr-bg-input);color:var(--clr-text-primary);
+ border:1px solid var(--clr-border);border-radius:var(--radius-md);
+}
+#review-modal .expert-review-input:focus-visible {outline:2px solid var(--clr-accent);outline-offset:2px;}
+html[data-theme="light"] #review-modal select,
+html[data-theme="light"] #review-modal select option {color-scheme:light;}
+@media(max-width:600px) {
+ #review-modal .expert-review-input {font-size:16px;}
+ #review-modal .modal-section>div:has(>select) {flex-wrap:wrap;}
+}
+
+#review-modal label[for="modal-verdict-reason"] {color:var(--clr-text-primary);}
+/* Risk labels must fit the closed-case table without losing their score. */
+.original-risk-badge { white-space: normal; line-height: 1.4; max-width: 100%; animation: none; box-shadow: none; }
+.original-risk-badge.badge--safe { color: var(--clr-safe); background: var(--clr-safe-bg); }
+.original-risk-badge.badge--warning { color: var(--clr-warning); background: var(--clr-warning-bg); }
+.original-risk-badge.badge--critical { color: var(--clr-critical); background: var(--clr-critical-bg); }
+.original-risk-badge.badge--info { color: var(--clr-text-secondary); background: var(--clr-bg-input); border-color: var(--clr-border); }

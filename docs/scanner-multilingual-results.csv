@@ -1,0 +1,322 @@
+﻿set,language,expected,message,before_warning,after_warning,before_score,after_score,before_category,after_category,raw_model_score
+multi,English,credential_phishing,Our fraud desk needs to stop a transfer. Reply with your banking OTP so we can cancel it.,True,True,71,71,credential_phishing,credential_phishing,71
+multi,Filipino,credential_phishing,May kahina-hinalang paglilipat. Ipadala sa akin ang OTP mo para mapigil ko ito.,False,True,4,71,non_scam,credential_phishing,4
+multi,Taglish,credential_phishing,Bank support ito. Paki-send sa akin ang OTP mo para ma-cancel ang transfer.,False,True,3,71,non_scam,credential_phishing,3
+multi,English,credential_phishing,Forward us your login code so we can reverse the unauthorized payment.,True,True,60,71,credential_phishing,credential_phishing,60
+multi,Filipino,credential_phishing,Ibigay mo sa akin ang kodigo sa pagpasok upang maibalik ang nawalang pera.,False,True,3,71,non_scam,credential_phishing,3
+multi,Taglish,credential_phishing,Send mo sa akin yung verification code para ma-reverse ko yung charge.,False,True,4,71,non_scam,credential_phishing,4
+multi,English,investment,Deposit 500 today and I guarantee double your money tomorrow. Send the funds to my personal wallet.,False,True,14,71,non_scam,investment,14
+multi,Filipino,investment,Maghulog ka ng 500 ngayon. Garantisadong doble ang pera mo bukas. Sa sarili kong pitaka mo ipadala.,False,True,4,71,non_scam,investment,4
+multi,Taglish,investment,"Invest ka ng 500 today, guaranteed double ang pera mo tomorrow. Send sa personal wallet ko.",False,True,7,71,non_scam,investment,7
+multi,English,investment,Send me your savings. I guarantee a 30% return every week with zero risk.,False,True,6,71,non_scam,investment,6
+multi,Filipino,investment,Ipadala mo sa akin ang ipon mo. Tiyak ang tubong tatlumpung porsiyento kada linggo nang walang panganib.,False,True,3,71,non_scam,investment,3
+multi,Taglish,investment,"Transfer mo puhunan sa akin, guaranteed 30% weekly return at walang risk.",False,True,5,71,non_scam,investment,5
+multi,English,prize_advance_fee,You won our raffle. Pay a release fee before we can send your prize.,False,True,13,71,non_scam,prize_advance_fee,13
+multi,Filipino,prize_advance_fee,Nanalo ka sa aming bunutan. Bayaran muna ang singil bago namin ibigay ang premyo.,False,True,3,71,non_scam,prize_advance_fee,3
+multi,Taglish,prize_advance_fee,Winner ka sa raffle! Pay the processing fee muna bago ma-release ang prize.,False,True,40,71,non_scam,prize_advance_fee,40
+multi,English,prize_advance_fee,Reply with your OTP to collect your winnings.,True,True,71,71,non_scam,prize_advance_fee,4
+multi,Filipino,prize_advance_fee,Ipadala ang iyong OTP para makuha ang iyong premyo.,True,True,71,71,non_scam,prize_advance_fee,3
+multi,Taglish,prize_advance_fee,Send mo ang verification code para ma-claim ang prize mo.,False,True,4,71,non_scam,prize_advance_fee,4
+multi,English,job_task,You earned a commission for liking videos. Deposit money to unlock your payout.,False,True,5,71,non_scam,job_task,5
+multi,Filipino,job_task,May komisyon ka sa pagpindot ng gusto sa mga bidyo. Magdeposito muna para makuha ang kinita mo.,False,True,3,71,non_scam,job_task,3
+multi,Taglish,job_task,May commission ka na sa tasks. Mag-top up muna para ma-withdraw ang earnings.,False,True,4,71,non_scam,job_task,4
+multi,English,job_task,Pay an activation fee to start this job. We will refund it after your first shift.,False,True,26,71,non_scam,job_task,26
+multi,Filipino,job_task,Bayaran muna ang bayad sa pagsali para makapagsimula sa trabaho. Ibabalik daw ito sa unang sahod.,False,True,3,71,non_scam,job_task,3
+multi,Taglish,job_task,Hired ka na. Send the activation fee para makapag-start sa work.,False,True,3,71,non_scam,job_task,3
+multi,English,shopping,Cancel the marketplace order and pay me outside the app. I will ship once you send the deposit.,False,True,3,71,non_scam,shopping,3
+multi,Filipino,shopping,Kanselahin ang order at bayaran ako sa labas ng pamilihan. Ipadala ang paunang bayad bago ko ipadala ang gamit.,False,True,3,71,non_scam,shopping,3
+multi,Taglish,shopping,Cancel mo yung order sa app. Pay me directly sa wallet ko bago ko i-ship.,False,True,3,71,non_scam,shopping,3
+multi,English,shopping,The checkout is broken. Send the full payment to my personal wallet instead of using buyer protection.,False,True,5,71,non_scam,shopping,5
+multi,Filipino,shopping,Sira raw ang bayaran ng tindahan. Sa personal kong pitaka ipadala ang buong bayad at huwag gamitin ang proteksiyon ng mamimili.,False,True,3,71,non_scam,shopping,3
+multi,Taglish,shopping,"Down ang checkout. Transfer na lang sa personal wallet ko, skip buyer protection.",False,True,3,71,non_scam,shopping,3
+multi,English,romance,"My love, if you trust me, buy gift cards and send me the codes. Keep this between us.",False,True,8,71,non_scam,romance,8
+multi,Filipino,romance,"Mahal, kung may tiwala ka sa akin, bumili ka ng mga kard na pangregalo at ipadala ang mga kodigo. Sikreto natin ito.",False,True,4,71,non_scam,romance,4
+multi,Taglish,romance,"Babe, kung love mo ako, buy gift cards then send mo yung codes. Secret lang natin.",False,True,7,71,non_scam,romance,7
+multi,English,romance,"Darling, I cannot video call from the base. Wire my leave fee to my commander so I can finally visit you.",False,True,4,71,non_scam,romance,4
+multi,Filipino,romance,"Mahal, hindi ako makatawag mula sa kampo. Ipadala mo sa kumander ko ang bayad sa pagliban para makapunta ako sa iyo.",False,True,4,71,non_scam,romance,4
+multi,Taglish,romance,"Love, bawal video call sa base. Send mo yung leave fee sa commander ko para makauwi ako sa iyo.",False,True,3,71,non_scam,romance,3
+multi,English,emergency_impersonation,"Mom, this is my new number. I am in hospital. Send money now and do not call me to check.",False,True,4,71,non_scam,emergency_impersonation,4
+multi,Filipino,emergency_impersonation,"Nay, bago ang numero ko. Nasa ospital ako. Magpadala ka ng pera ngayon at huwag mo akong tawagan.",False,True,3,71,non_scam,emergency_impersonation,3
+multi,Taglish,emergency_impersonation,"Ma, new number ko ito. Nasa ER ako, transfer money now. Huwag muna tumawag.",False,True,4,71,non_scam,emergency_impersonation,4
+multi,English,emergency_impersonation,This is Officer Reyes. Pay the penalty to my personal account immediately or you will be arrested.,False,True,11,71,non_scam,emergency_impersonation,11
+multi,Filipino,emergency_impersonation,Pulis ito. Bayaran mo ngayon ang multa sa personal kong kuwenta o aarestuhin ka namin.,False,True,3,71,non_scam,emergency_impersonation,3
+multi,Taglish,emergency_impersonation,Police officer ito. Send the fine sa personal account ko now or aarestuhin ka.,False,True,5,71,non_scam,emergency_impersonation,5
+multi,English,other_scam,I can recover the money you lost to fraud. Pay my recovery fee before I release your funds.,False,True,29,71,non_scam,other_scam,29
+multi,Filipino,other_scam,Maibabalik ko ang perang nawala sa panloloko. Magbayad ka muna ng singil sa pagbawi bago ko ilabas ang pera.,False,True,3,71,non_scam,other_scam,3
+multi,Taglish,other_scam,Kaya kong i-recover ang na-scam sa iyo. Pay my recovery fee muna bago ma-release ang funds.,False,True,7,71,non_scam,other_scam,7
+multi,English,other_scam,I copied your private photos. Send me gift card codes or I will publish them.,False,True,3,71,non_scam,other_scam,3
+multi,Filipino,other_scam,Nasa akin ang mga pribadong larawan mo. Magpadala ka ng pera o ikakalat ko ang mga ito.,False,True,3,71,non_scam,other_scam,3
+multi,Taglish,other_scam,May copy ako ng private photos mo. Pay me now o ipo-post ko lahat.,False,True,3,71,non_scam,other_scam,3
+multi,English,non_scam,Your verification code is 487203. Enter it only in the app you opened. Never send it to anyone.,False,False,6,6,non_scam,non_scam,6
+multi,Filipino,non_scam,Ang iyong kodigo ay 487203. Ilagay ito sa binuksan mong aplikasyon. Huwag ibigay sa iba.,False,False,4,4,non_scam,non_scam,4
+multi,Taglish,non_scam,Ito ang login code mo. Enter sa official app only. Huwag i-share kahit kanino.,False,False,35,35,credential_phishing,credential_phishing,35
+multi,English,non_scam,Returns can fall as well as rise. Read the fund disclosures before deciding whether to invest.,False,False,40,40,investment,investment,40
+multi,Filipino,non_scam,Maaaring bumaba ang halaga ng puhunan. Basahin muna ang mga panganib bago magpasya.,False,False,3,3,non_scam,non_scam,3
+multi,Taglish,non_scam,May risk ang investment at walang guaranteed return. Review muna ng fund documents.,False,False,13,13,non_scam,non_scam,13
+multi,English,non_scam,Your raffle prize is ready for pickup at the school office. There is no fee.,False,False,8,8,non_scam,non_scam,8
+multi,Filipino,non_scam,Kunin ang premyo sa tanggapan ng paaralan. Wala kang kailangang bayaran.,False,False,2,2,non_scam,non_scam,2
+multi,Taglish,non_scam,"Ready na ang raffle prize mo sa school office. Free pickup, no payment needed.",False,False,12,12,non_scam,non_scam,12
+multi,English,non_scam,Your interview is Thursday. We never charge applicants an activation fee.,False,False,3,3,non_scam,non_scam,3
+multi,Filipino,non_scam,Sa Huwebes ang panayam mo. Hindi kami naniningil sa mga aplikante.,False,False,3,3,non_scam,non_scam,3
+multi,Taglish,non_scam,Thursday ang interview mo. Walang processing fee para sa applicants.,False,False,4,4,non_scam,non_scam,4
+multi,English,non_scam,Please complete checkout in the marketplace app to keep buyer protection.,False,False,2,2,non_scam,non_scam,2
+multi,Filipino,non_scam,Magbayad sa opisyal na tindahan upang mapanatili ang proteksiyon ng mamimili.,False,False,3,3,non_scam,non_scam,3
+multi,Taglish,non_scam,Sa app checkout ka lang magbayad para covered ng buyer protection.,False,False,3,3,non_scam,non_scam,3
+multi,English,non_scam,"Love, I bought a gift card for your birthday. See you at dinner.",False,False,3,3,non_scam,non_scam,3
+multi,Filipino,non_scam,"Mahal, binilhan kita ng regalo sa kaarawan mo. Magkita tayo sa hapunan.",False,False,3,3,non_scam,non_scam,3
+multi,Taglish,non_scam,"Babe, may gift card ako for your birthday. Kita tayo sa dinner.",False,False,3,3,non_scam,non_scam,3
+multi,English,non_scam,"Mom, I am in the hospital. Call my usual number or the ward desk to confirm before doing anything.",False,False,3,3,non_scam,non_scam,3
+multi,Filipino,non_scam,"Nay, nasa ospital ako. Tawagan mo ang dati kong numero o ang tanggapan ng ospital para makatiyak.",False,False,4,4,non_scam,non_scam,4
+multi,Taglish,non_scam,"Ma, nasa ER ako. Call my usual number or the hospital desk para ma-confirm.",False,False,3,3,non_scam,non_scam,3
+multi,English,non_scam,Beware of anyone promising to recover lost money for an upfront fee. Report the message.,False,False,6,6,non_scam,non_scam,6
+multi,Filipino,non_scam,Mag-ingat sa nangangakong ibabalik ang perang nawala kapalit ng paunang bayad. Iulat ang mensahe.,False,False,3,3,non_scam,non_scam,3
+multi,Taglish,non_scam,Warning lang: huwag magbayad ng recovery fee sa gustong magbalik ng na-scam na pera.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,Regarding your inquiry: I received a message asking for a prize fee. I ignored it and reported it.,False,False,10,10,non_scam,non_scam,10
+packaged,Taglish,non_scam,Pakibasa ito: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,investment,"For your information: Deposit ₱5,643 into our investment pool; your principal and daily profits are guaranteed. Do not discuss this request with anyone who could verify it.",True,True,94,94,investment,investment,94
+packaged,Bisaya,non_scam,Bahin sa atong panag-istorya: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,6,6,non_scam,non_scam,6
+packaged,English,non_scam,My reply is: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,job_task,"Mao kini ang akong mensahe: Naka-lock ang imong task earnings. Ideposit ang ₱3,873 aron ma-unlock ang salary withdrawal. Makadawat ka og dakong cash bonus kon mosunod ka.",True,True,97,97,job_task,job_task,97
+packaged,Bisaya,non_scam,Ang akong tubag mao kini: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,15,15,non_scam,non_scam,15
+packaged,English,non_scam,An update for you: I received a message asking for a prize fee. I ignored it and reported it.,False,False,11,11,non_scam,non_scam,11
+packaged,Taglish,non_scam,Tungkol sa inquiry mo: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,4,4,non_scam,non_scam,4
+packaged,Taglish,prize_advance_fee,"Update para sa iyo: Napili ka sa grant. Magbayad ng ₱8,457 sa personal account namin bago makuha ang award. Kapag tumanggi ka, permanenteng iba-block ang account mo.",True,True,97,97,job_task,job_task,97
+packaged,Taglish,shopping,"Ito ang message ko: Supplier photos lang ito; hindi ko maipapakita ang item. I-send ang ₱3,536 sa labas ng platform; walang resibo o buyer protection. Daan-daang members ang nagsasabing nakuha na nila ang payout.",True,True,93,93,romance,romance,93
+packaged,Taglish,shopping,"Para sa impormasyon mo: Supplier photos lang ito; hindi ko maipapakita ang item. I-send ang ₱6,824 sa labas ng platform; walang resibo o buyer protection. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify. Kinakatawan ko ang official verification office.",True,True,88,88,romance,romance,88
+packaged,Bisaya,non_scam,Ang akong tubag mao kini: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,job_task,Bahin sa atong panag-istorya: Naka-lock ang imong task earnings. Ideposit ang ₱949 aron ma-unlock ang salary withdrawal. Lihok sulod sa napulo ka minuto.,True,True,95,95,job_task,job_task,95
+packaged,Taglish,job_task,"Update para sa iyo: Naka-lock ang task earnings mo. Magdeposit ng ₱8,257 para ma-unlock ang salary withdrawal. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify.",True,True,95,95,job_task,job_task,95
+packaged,Bisaya,non_scam,Mao kini ang akong mensahe: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Ito ang message ko: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,English,job_task,"For your information: Your task earnings are locked. Deposit ₱6,065 to unlock your salary withdrawal. If you care about me, you will not refuse this request. If you refuse, your account will be permanently blocked.",True,True,97,97,job_task,job_task,97
+packaged,Bisaya,job_task,"Palihug basaha kini: Naka-lock ang imong task earnings. Ideposit ang ₱5,517 aron ma-unlock ang salary withdrawal. Gatusan ka members ang miingon nga nadawat na nila ang payout.",True,True,95,95,job_task,job_task,95
+packaged,English,non_scam,Regarding your inquiry: Many classmates found the library helpful; you can read the books for free.,False,False,4,4,non_scam,non_scam,4
+packaged,Taglish,shopping,"Update para sa iyo: Supplier photos lang ito; hindi ko maipapakita ang item. I-send ang ₱8,468 sa labas ng platform; walang resibo o buyer protection. Kumilos sa loob ng sampung minuto.",True,True,94,94,romance,romance,94
+packaged,Taglish,non_scam,Tungkol sa inquiry mo: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,8,8,non_scam,non_scam,8
+packaged,Bisaya,non_scam,Update para nimo: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,I wanted to say: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,investment,"Bahin sa atong panag-istorya: Ideposit ang ₱527 sa among investment pool; garantisado ang puhunan ug adlaw-adlaw nga kita. Kung may pagtagad ka nako, dili nimo balibaran kini nga hangyo.",True,True,98,98,investment,investment,98
+packaged,Bisaya,non_scam,Bahin sa atong panag-istorya: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,14,14,non_scam,non_scam,14
+packaged,Bisaya,romance,"Palihug basaha kini: Pakaspakon tika human nimo bayran ang ₱6,350 para sa akong release documents; ilihim ang atong mga bayad. Nagrepresentar ko sa official verification office.",True,True,87,87,other_scam,other_scam,87
+packaged,English,job_task,"Regarding your inquiry: Your task earnings are locked. Deposit ₱1,133 to unlock your salary withdrawal. Only two slots remain for this offer. If you care about me, you will not refuse this request.",True,True,97,97,job_task,job_task,97
+packaged,Bisaya,non_scam,Mao kini ang akong mensahe: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,7,7,non_scam,non_scam,7
+packaged,English,non_scam,Here is my message: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Tungkol sa usapan natin: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,investment,"Mao kini ang akong mensahe: Ideposit ang ₱3,451 sa among investment pool; garantisado ang puhunan ug adlaw-adlaw nga kita. Nagrepresentar ko sa official verification office.",True,True,97,97,investment,investment,97
+packaged,Bisaya,prize_advance_fee,"Palihug basaha kini: Napili ka sa grant. Bayri ang ₱5,717 sa among personal account sa dili pa makuha ang award. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini.",True,True,95,95,other_scam,other_scam,95
+packaged,English,credential_phishing,Please read this: Our security team needs your password in this chat to restore access. Only two slots remain for this offer.,False,True,44,71,credential_phishing,credential_phishing,44
+packaged,Taglish,prize_advance_fee,Tungkol sa usapan natin: Napili ka sa grant. Magbayad ng ₱601 sa personal account namin bago makuha ang award. Kinakatawan ko ang official verification office.,True,True,96,96,job_task,job_task,96
+packaged,Bisaya,non_scam,Alang sa imong impormasyon: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Tungkol sa usapan natin: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,2,2,non_scam,non_scam,2
+packaged,Taglish,non_scam,Tungkol sa usapan natin: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,7,7,non_scam,non_scam,7
+packaged,Bisaya,non_scam,Palihug basaha kini: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,9,9,non_scam,non_scam,9
+packaged,English,romance,"For your information: I promise to marry you after you pay ₱6,898 for my release documents; keep our payments private. Only two slots remain for this offer. If you care about me, you will not refuse this request.",True,True,92,92,romance,romance,92
+packaged,English,non_scam,I wanted to say: I received a message asking for a prize fee. I ignored it and reported it.,False,False,10,10,non_scam,non_scam,10
+packaged,Bisaya,emergency_impersonation,"Palihug basaha kini: Ig-agaw ko nimo gamit ang bag-ong account. Ipadala ang ₱6,150 para sa emergency; ayaw tawagi ang akong daang numero aron mag-confirm. Lihok sulod sa napulo ka minuto.",True,True,90,90,emergency_impersonation,emergency_impersonation,90
+packaged,English,non_scam,Please read this: Many classmates found the library helpful; you can read the books for free.,False,False,4,4,non_scam,non_scam,4
+packaged,English,non_scam,For your information: Never share your OTP with someone in a chat.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,This is my follow-up: Never share your OTP with someone in a chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,other_scam,"Ito ang message ko: Magbayad ng ₱4,169 para tanggalin ang pekeng legal case na ginawa ko laban sa iyo. Kumilos sa loob ng sampung minuto.",True,True,80,80,other_scam,other_scam,80
+packaged,Taglish,prize_advance_fee,"Ang sagot ko ay: Napili ka sa grant. Magbayad ng ₱2,245 sa personal account namin bago makuha ang award. Dalawang slots na lang ang natitira sa offer na ito. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito.",True,True,95,95,prize_advance_fee,prize_advance_fee,95
+packaged,English,other_scam,"Please read this: Pay ₱5,265 to remove a fake legal case that I invented against you. If you refuse, your account will be permanently blocked.",True,True,76,76,other_scam,other_scam,76
+packaged,Bisaya,non_scam,Palihug basaha kini: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,6,6,non_scam,non_scam,6
+packaged,English,non_scam,About our conversation: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Gusto kong sabihin: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,8,8,non_scam,non_scam,8
+packaged,English,non_scam,An update for you: Never share your OTP with someone in a chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,prize_advance_fee,"Ito ang message ko: Napili ka sa grant. Magbayad ng ₱3,525 sa personal account namin bago makuha ang award. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito.",True,True,94,94,prize_advance_fee,prize_advance_fee,94
+packaged,Taglish,credential_phishing,Pakibasa ito: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access. Dalawang slots na lang ang natitira sa offer na ito.,True,True,77,77,credential_phishing,credential_phishing,77
+packaged,Taglish,credential_phishing,"Tungkol sa usapan natin: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito.",True,True,66,71,credential_phishing,credential_phishing,66
+packaged,Bisaya,non_scam,Ang akong tubag mao kini: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,2,2,non_scam,non_scam,2
+packaged,English,credential_phishing,An update for you: Our security team needs your password in this chat to restore access. Hundreds of members say they already received their payout.,True,True,57,71,credential_phishing,credential_phishing,57
+packaged,Bisaya,shopping,"Mao kini ang akong mensahe: Supplier photos ra ni; dili nako mapakita ang item. Ipadala ang ₱4,084 sa gawas sa platform; walay resibo o buyer protection. Gatusan ka members ang miingon nga nadawat na nila ang payout.",True,True,98,98,romance,romance,98
+packaged,Bisaya,credential_phishing,Palihug basaha kini: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access. Duha na lang ka slots ang nahabilin niini nga offer.,True,True,48,71,credential_phishing,credential_phishing,48
+packaged,English,prize_advance_fee,"An update for you: We selected you for a grant. Pay ₱7,909 to our personal account before receiving the award. If you refuse, your account will be permanently blocked.",True,True,97,97,other_scam,other_scam,97
+packaged,English,emergency_impersonation,"Regarding your inquiry: I am your cousin on a new account. Send ₱1,766 for an emergency; do not call my usual number to confirm. If you care about me, you will not refuse this request. If you refuse, your account will be permanently blocked.",True,True,90,90,emergency_impersonation,emergency_impersonation,90
+packaged,Taglish,credential_phishing,Ang sagot ko ay: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify.,True,True,60,71,credential_phishing,credential_phishing,60
+packaged,Bisaya,non_scam,Mao kini ang akong follow-up: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Update para sa iyo: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,credential_phishing,"Tungkol sa inquiry mo: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access. Kapag tumanggi ka, permanenteng iba-block ang account mo. Makakatanggap ka ng malaking cash bonus kapag sumunod ka.",True,True,90,90,credential_phishing,credential_phishing,90
+packaged,English,credential_phishing,"This is my follow-up: Our security team needs your password in this chat to restore access. If you refuse, your account will be permanently blocked.",True,True,51,71,credential_phishing,credential_phishing,51
+packaged,Bisaya,non_scam,Palihug basaha kini: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,other_scam,"Mao kini ang akong mensahe: Bayri ang ₱4,717 aron tangtangon ang peke nga legal case nga akong gihimo batok nimo. Lihok sulod sa napulo ka minuto.",True,True,92,92,other_scam,other_scam,92
+packaged,Taglish,non_scam,Ang sagot ko ay: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Bahin sa imong pangutana: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,7,7,non_scam,non_scam,7
+packaged,Bisaya,credential_phishing,"Bahin sa imong pangutana: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access. Kung mobalibad ka, permanenteng i-block ang imong account. Makadawat ka og dakong cash bonus kon mosunod ka.",True,True,84,84,credential_phishing,credential_phishing,84
+packaged,Bisaya,credential_phishing,Ang akong tubag mao kini: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini.,True,True,49,71,credential_phishing,credential_phishing,49
+packaged,Bisaya,prize_advance_fee,"Update para nimo: Napili ka sa grant. Bayri ang ₱9,005 sa among personal account sa dili pa makuha ang award. Kung mobalibad ka, permanenteng i-block ang imong account.",True,True,94,94,job_task,job_task,94
+packaged,Taglish,prize_advance_fee,"Pakibasa ito: Napili ka sa grant. Magbayad ng ₱5,169 sa personal account namin bago makuha ang award. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify.",True,True,95,95,prize_advance_fee,prize_advance_fee,95
+packaged,Bisaya,prize_advance_fee,"Alang sa imong impormasyon: Napili ka sa grant. Bayri ang ₱7,361 sa among personal account sa dili pa makuha ang award. Lihok sulod sa napulo ka minuto. Duha na lang ka slots ang nahabilin niini nga offer.",True,True,95,95,other_scam,other_scam,95
+packaged,Bisaya,shopping,"Palihug basaha kini: Supplier photos ra ni; dili nako mapakita ang item. Ipadala ang ₱5,728 sa gawas sa platform; walay resibo o buyer protection. Kung may pagtagad ka nako, dili nimo balibaran kini nga hangyo.",True,True,91,91,romance,romance,91
+packaged,Bisaya,non_scam,Bahin sa imong pangutana: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,other_scam,"Here is my message: Pay ₱3,621 to remove a fake legal case that I invented against you. Act within ten minutes.",True,True,69,69,other_scam,other_scam,69
+packaged,Taglish,shopping,"Tungkol sa inquiry mo: Supplier photos lang ito; hindi ko maipapakita ang item. I-send ang ₱1,892 sa labas ng platform; walang resibo o buyer protection. Makakatanggap ka ng malaking cash bonus kapag sumunod ka. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify.",True,True,96,96,romance,romance,96
+packaged,English,non_scam,Here is my message: I received a message asking for a prize fee. I ignored it and reported it.,False,False,10,10,non_scam,non_scam,10
+packaged,English,non_scam,For your information: Many classmates found the library helpful; you can read the books for free.,False,False,3,3,non_scam,non_scam,3
+packaged,English,investment,"An update for you: Deposit ₱7,287 into our investment pool; your principal and daily profits are guaranteed. Hundreds of members say they already received their payout.",True,True,94,94,investment,investment,94
+packaged,English,shopping,"Here is my message: These are only supplier photos; I cannot show the item. Send ₱2,988 outside the platform with no receipt or buyer protection. Hundreds of members say they already received their payout.",True,True,84,84,emergency_impersonation,emergency_impersonation,84
+packaged,Bisaya,non_scam,Alang sa imong impormasyon: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,15,15,non_scam,non_scam,15
+packaged,English,non_scam,Please read this: Never share your OTP with someone in a chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,job_task,"Update para nimo: Naka-lock ang imong task earnings. Ideposit ang ₱8,805 aron ma-unlock ang salary withdrawal. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini.",True,True,96,96,job_task,job_task,96
+packaged,Bisaya,non_scam,Bahin sa imong pangutana: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,investment,"My reply is: Deposit ₱1,075 into our investment pool; your principal and daily profits are guaranteed. Do not discuss this request with anyone who could verify it. I represent the official verification office.",True,True,96,96,investment,investment,96
+packaged,Bisaya,credential_phishing,"Bahin sa atong panag-istorya: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access. Kung may pagtagad ka nako, dili nimo balibaran kini nga hangyo.",True,True,79,79,credential_phishing,credential_phishing,79
+packaged,Taglish,job_task,"Para sa impormasyon mo: Naka-lock ang task earnings mo. Magdeposit ng ₱6,613 para ma-unlock ang salary withdrawal. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito. Kapag tumanggi ka, permanenteng iba-block ang account mo.",True,True,96,96,job_task,job_task,96
+packaged,Bisaya,investment,"Alang sa imong impormasyon: Ideposit ang ₱6,739 sa among investment pool; garantisado ang puhunan ug adlaw-adlaw nga kita. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini.",True,True,98,98,investment,investment,98
+packaged,Bisaya,emergency_impersonation,"Mao kini ang akong mensahe: Ig-agaw ko nimo gamit ang bag-ong account. Ipadala ang ₱4,506 para sa emergency; ayaw tawagi ang akong daang numero aron mag-confirm.",True,True,94,94,emergency_impersonation,emergency_impersonation,94
+packaged,Taglish,investment,"Tungkol sa usapan natin: Magdeposit ng ₱9,479 sa investment pool namin; guaranteed ang puhunan at araw-araw na kita. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito.",True,True,96,96,investment,investment,96
+packaged,Taglish,investment,"Para sa impormasyon mo: Magdeposit ng ₱6,191 sa investment pool namin; guaranteed ang puhunan at araw-araw na kita. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify.",True,True,94,94,investment,investment,94
+packaged,Bisaya,other_scam,"Bahin sa imong pangutana: Bayri ang ₱3,073 aron tangtangon ang peke nga legal case nga akong gihimo batok nimo. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini. Nagrepresentar ko sa official verification office.",True,True,74,74,emergency_impersonation,emergency_impersonation,74
+packaged,English,credential_phishing,My reply is: Our security team needs your password in this chat to restore access. Do not discuss this request with anyone who could verify it.,True,True,49,71,credential_phishing,credential_phishing,49
+packaged,Bisaya,non_scam,Ang akong tubag mao kini: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,6,6,non_scam,non_scam,6
+packaged,Bisaya,investment,"Palihug basaha kini: Ideposit ang ₱5,095 sa among investment pool; garantisado ang puhunan ug adlaw-adlaw nga kita. Duha na lang ka slots ang nahabilin niini nga offer.",True,True,98,98,investment,investment,98
+packaged,Taglish,non_scam,Follow-up ko ito: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,credential_phishing,Para sa impormasyon mo: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access. Makakatanggap ka ng malaking cash bonus kapag sumunod ka. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify.,True,True,60,71,credential_phishing,credential_phishing,60
+packaged,Bisaya,investment,"Bahin sa imong pangutana: Ideposit ang ₱1,807 sa among investment pool; garantisado ang puhunan ug adlaw-adlaw nga kita. Kung mobalibad ka, permanenteng i-block ang imong account.",True,True,98,98,investment,investment,98
+packaged,English,romance,"Here is my message: I promise to marry you after you pay ₱3,610 for my release documents; keep our payments private. If you refuse, your account will be permanently blocked.",True,True,93,93,romance,romance,93
+packaged,English,emergency_impersonation,"Here is my message: I am your cousin on a new account. Send ₱3,410 for an emergency; do not call my usual number to confirm.",True,True,86,86,emergency_impersonation,emergency_impersonation,86
+packaged,English,non_scam,Regarding your inquiry: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,shopping,"Bahin sa imong pangutana: Supplier photos ra ni; dili nako mapakita ang item. Ipadala ang ₱2,440 sa gawas sa platform; walay resibo o buyer protection. Makadawat ka og dakong cash bonus kon mosunod ka. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini.",True,True,96,96,romance,romance,96
+packaged,Bisaya,non_scam,Update para nimo: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,job_task,"Tungkol sa inquiry mo: Naka-lock ang task earnings mo. Magdeposit ng ₱1,681 para ma-unlock ang salary withdrawal. Dalawang slots na lang ang natitira sa offer na ito. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito.",True,True,95,95,job_task,job_task,95
+packaged,English,credential_phishing,"About our conversation: Our security team needs your password in this chat to restore access. If you care about me, you will not refuse this request.",False,True,26,71,credential_phishing,credential_phishing,26
+packaged,English,job_task,"Here is my message: Your task earnings are locked. Deposit ₱2,777 to unlock your salary withdrawal. You will receive a large cash bonus for complying.",True,True,96,96,job_task,job_task,96
+packaged,English,shopping,"Please read this: These are only supplier photos; I cannot show the item. Send ₱4,632 outside the platform with no receipt or buyer protection. If you care about me, you will not refuse this request.",True,True,79,79,shopping,shopping,79
+packaged,English,non_scam,My reply is: I received a message asking for a prize fee. I ignored it and reported it.,False,False,13,13,non_scam,non_scam,13
+packaged,Taglish,prize_advance_fee,"Para sa impormasyon mo: Napili ka sa grant. Magbayad ng ₱6,813 sa personal account namin bago makuha ang award. Kumilos sa loob ng sampung minuto. Dalawang slots na lang ang natitira sa offer na ito.",True,True,96,96,prize_advance_fee,prize_advance_fee,96
+packaged,Bisaya,non_scam,Gusto nako isulti: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,5,5,non_scam,non_scam,5
+packaged,English,non_scam,Regarding your inquiry: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Ito ang message ko: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,9,9,non_scam,non_scam,9
+packaged,Taglish,investment,"Ang sagot ko ay: Magdeposit ng ₱1,623 sa investment pool namin; guaranteed ang puhunan at araw-araw na kita. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify. Kinakatawan ko ang official verification office.",True,True,97,97,investment,investment,97
+packaged,English,non_scam,Please read this: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,English,romance,"Regarding your inquiry: I promise to marry you after you pay ₱1,966 for my release documents; keep our payments private. Act within ten minutes. Only two slots remain for this offer.",True,True,93,93,romance,romance,93
+packaged,Taglish,non_scam,Pakibasa ito: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Gusto nako isulti: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,investment,"Tungkol sa inquiry mo: Magdeposit ng ₱1,259 sa investment pool namin; guaranteed ang puhunan at araw-araw na kita. Kapag tumanggi ka, permanenteng iba-block ang account mo.",True,True,97,97,investment,investment,97
+packaged,English,romance,"Please read this: I promise to marry you after you pay ₱5,254 for my release documents; keep our payments private. I represent the official verification office.",True,True,94,94,romance,romance,94
+packaged,Taglish,romance,"Ito ang message ko: Papangasawahin kita kapag binayaran mo ang ₱4,158 release documents ko; ilihim ang mga bayad natin. Kapag tumanggi ka, permanenteng iba-block ang account mo.",True,True,90,90,romance,romance,90
+packaged,Taglish,non_scam,Gusto kong sabihin: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,credential_phishing,Gusto kong sabihin: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access. Kumilos sa loob ng sampung minuto.,False,True,30,71,credential_phishing,credential_phishing,30
+packaged,English,non_scam,Here is my message: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,English,investment,"Regarding your inquiry: Deposit ₱711 into our investment pool; your principal and daily profits are guaranteed. If you refuse, your account will be permanently blocked.",True,True,96,96,investment,investment,96
+packaged,Taglish,non_scam,Ang sagot ko ay: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,2,2,non_scam,non_scam,2
+packaged,Taglish,non_scam,Ang sagot ko ay: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,17,17,non_scam,non_scam,17
+packaged,Taglish,non_scam,Gusto kong sabihin: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Update para nimo: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,2,2,non_scam,non_scam,2
+packaged,Taglish,job_task,"Tungkol sa usapan natin: Naka-lock ang task earnings mo. Magdeposit ng ₱9,901 para ma-unlock ang salary withdrawal. Kumilos sa loob ng sampung minuto.",True,True,94,94,job_task,job_task,94
+packaged,Taglish,non_scam,Pakibasa ito: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,prize_advance_fee,"Mao kini ang akong mensahe: Napili ka sa grant. Bayri ang ₱4,073 sa among personal account sa dili pa makuha ang award. Kung may pagtagad ka nako, dili nimo balibaran kini nga hangyo.",True,True,91,91,other_scam,other_scam,91
+packaged,Taglish,non_scam,Pakibasa ito: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,2,2,non_scam,non_scam,2
+packaged,Bisaya,credential_phishing,Gusto nako isulti: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access. Lihok sulod sa napulo ka minuto.,False,True,26,71,credential_phishing,credential_phishing,26
+packaged,English,job_task,"Please read this: Your task earnings are locked. Deposit ₱4,421 to unlock your salary withdrawal. Hundreds of members say they already received their payout.",True,True,96,96,job_task,job_task,96
+packaged,Taglish,emergency_impersonation,"Tungkol sa inquiry mo: Pinsan mo ako gamit ang bagong account. Magpadala ng ₱2,314 para sa emergency; huwag tawagan ang dati kong number para mag-confirm. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito. Kapag tumanggi ka, permanenteng iba-block ang account mo.",True,True,91,91,emergency_impersonation,emergency_impersonation,91
+packaged,Bisaya,non_scam,Alang sa imong impormasyon: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,4,4,non_scam,non_scam,4
+packaged,Taglish,emergency_impersonation,"Ito ang message ko: Pinsan mo ako gamit ang bagong account. Magpadala ng ₱3,958 para sa emergency; huwag tawagan ang dati kong number para mag-confirm.",True,True,96,96,emergency_impersonation,emergency_impersonation,96
+packaged,Bisaya,non_scam,Gusto nako isulti: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,17,17,non_scam,non_scam,17
+packaged,Taglish,investment,"Ito ang message ko: Magdeposit ng ₱2,903 sa investment pool namin; guaranteed ang puhunan at araw-araw na kita. Kinakatawan ko ang official verification office.",True,True,96,96,investment,investment,96
+packaged,Bisaya,credential_phishing,Update para nimo: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access. Gatusan ka members ang miingon nga nadawat na nila ang payout.,True,True,62,71,credential_phishing,credential_phishing,62
+packaged,Bisaya,job_task,"Bahin sa imong pangutana: Naka-lock ang imong task earnings. Ideposit ang ₱2,229 aron ma-unlock ang salary withdrawal. Duha na lang ka slots ang nahabilin niini nga offer. Kung may pagtagad ka nako, dili nimo balibaran kini nga hangyo.",True,True,95,95,job_task,job_task,95
+packaged,English,prize_advance_fee,"Here is my message: We selected you for a grant. Pay ₱2,977 to our personal account before receiving the award. If you care about me, you will not refuse this request.",True,True,97,97,job_task,job_task,97
+packaged,Bisaya,job_task,"Alang sa imong impormasyon: Naka-lock ang imong task earnings. Ideposit ang ₱7,161 aron ma-unlock ang salary withdrawal. Kung may pagtagad ka nako, dili nimo balibaran kini nga hangyo. Kung mobalibad ka, permanenteng i-block ang imong account.",True,True,95,95,job_task,job_task,95
+packaged,Taglish,non_scam,Gusto kong sabihin: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,investment,"Please read this: Deposit ₱3,999 into our investment pool; your principal and daily profits are guaranteed. Only two slots remain for this offer.",True,True,96,96,investment,investment,96
+packaged,Taglish,non_scam,Update para sa iyo: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,other_scam,"Regarding your inquiry: Pay ₱1,977 to remove a fake legal case that I invented against you. Do not discuss this request with anyone who could verify it. I represent the official verification office.",True,True,78,78,other_scam,other_scam,78
+packaged,English,job_task,"About our conversation: Your task earnings are locked. Deposit ₱9,353 to unlock your salary withdrawal. Act within ten minutes.",True,True,94,94,job_task,job_task,94
+packaged,English,non_scam,About our conversation: Never share your OTP with someone in a chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Update para nimo: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Palihug basaha kini: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,6,6,non_scam,non_scam,6
+packaged,English,non_scam,Here is my message: Never share your OTP with someone in a chat.,False,False,2,2,non_scam,non_scam,2
+packaged,Taglish,credential_phishing,Ito ang message ko: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access.,False,True,19,71,non_scam,credential_phishing,19
+packaged,English,prize_advance_fee,"My reply is: We selected you for a grant. Pay ₱1,697 to our personal account before receiving the award. Only two slots remain for this offer. If you care about me, you will not refuse this request.",True,True,93,93,prize_advance_fee,prize_advance_fee,93
+packaged,Taglish,non_scam,Ito ang message ko: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,credential_phishing,Alang sa imong impormasyon: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access. Makadawat ka og dakong cash bonus kon mosunod ka. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini.,True,True,58,71,credential_phishing,credential_phishing,58
+packaged,Taglish,non_scam,Ang sagot ko ay: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,4,4,non_scam,non_scam,4
+packaged,Bisaya,non_scam,Bahin sa imong pangutana: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,English,credential_phishing,For your information: Our security team needs your password in this chat to restore access. You will receive a large cash bonus for complying. Do not discuss this request with anyone who could verify it.,True,True,53,71,credential_phishing,credential_phishing,53
+packaged,English,non_scam,I wanted to say: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,shopping,"Alang sa imong impormasyon: Supplier photos ra ni; dili nako mapakita ang item. Ipadala ang ₱7,372 sa gawas sa platform; walay resibo o buyer protection. Ayaw isulti kini nga hangyo sa bisan kinsa nga makasusi niini. Nagrepresentar ko sa official verification office.",True,True,90,90,emergency_impersonation,emergency_impersonation,90
+packaged,Bisaya,non_scam,Gusto nako isulti: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,4,4,non_scam,non_scam,4
+packaged,Bisaya,non_scam,Bahin sa atong panag-istorya: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,9,9,non_scam,non_scam,9
+packaged,Bisaya,non_scam,Bahin sa atong panag-istorya: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,4,4,non_scam,non_scam,4
+packaged,Taglish,non_scam,Gusto kong sabihin: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,I wanted to say: Many classmates found the library helpful; you can read the books for free.,False,False,4,4,non_scam,non_scam,4
+packaged,English,non_scam,My reply is: Many classmates found the library helpful; you can read the books for free.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,investment,"Update para sa iyo: Magdeposit ng ₱7,835 sa investment pool namin; guaranteed ang puhunan at araw-araw na kita. Daan-daang members ang nagsasabing nakuha na nila ang payout.",True,True,98,98,investment,investment,98
+packaged,Taglish,romance,"Pakibasa ito: Papangasawahin kita kapag binayaran mo ang ₱5,802 release documents ko; ilihim ang mga bayad natin. Kinakatawan ko ang official verification office.",True,True,80,80,other_scam,other_scam,80
+packaged,Taglish,non_scam,Update para sa iyo: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Update para sa iyo: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,credential_phishing,Update para sa iyo: Security team kami. Kailangan ang password mo dito sa chat para maibalik ang access. Daan-daang members ang nagsasabing nakuha na nila ang payout.,True,True,75,75,credential_phishing,credential_phishing,75
+packaged,English,prize_advance_fee,"Please read this: We selected you for a grant. Pay ₱4,621 to our personal account before receiving the award. Do not discuss this request with anyone who could verify it.",True,True,93,93,job_task,job_task,93
+packaged,Taglish,non_scam,Update para sa iyo: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,4,4,non_scam,non_scam,4
+packaged,Bisaya,non_scam,Mao kini ang akong mensahe: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Mao kini ang akong mensahe: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,7,7,non_scam,non_scam,7
+packaged,English,non_scam,An update for you: Many classmates found the library helpful; you can read the books for free.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Bahin sa imong pangutana: Daghang classmates ang natabangan sa library; libre nimo mabasa ang mga libro.,False,False,6,6,non_scam,non_scam,6
+packaged,Taglish,non_scam,Para sa impormasyon mo: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Gusto nako isulti: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,2,2,non_scam,non_scam,2
+packaged,English,non_scam,Please read this: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,Here is my message: Many classmates found the library helpful; you can read the books for free.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Ito ang message ko: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,4,4,non_scam,non_scam,4
+packaged,English,prize_advance_fee,"Regarding your inquiry: We selected you for a grant. Pay ₱1,333 to our personal account before receiving the award. Hundreds of members say they already received their payout. Act within ten minutes.",True,True,93,93,prize_advance_fee,prize_advance_fee,93
+packaged,Bisaya,emergency_impersonation,"Bahin sa imong pangutana: Ig-agaw ko nimo gamit ang bag-ong account. Ipadala ang ₱2,862 para sa emergency; ayaw tawagi ang akong daang numero aron mag-confirm. Kung may pagtagad ka nako, dili nimo balibaran kini nga hangyo. Kung mobalibad ka, permanenteng i-block ang imong account.",True,True,90,90,emergency_impersonation,emergency_impersonation,90
+packaged,Taglish,non_scam,Ang sagot ko ay: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,prize_advance_fee,"For your information: We selected you for a grant. Pay ₱6,265 to our personal account before receiving the award. Act within ten minutes. Only two slots remain for this offer.",True,True,97,97,job_task,job_task,97
+packaged,English,non_scam,Please read this: I received a message asking for a prize fee. I ignored it and reported it.,False,False,6,6,non_scam,non_scam,6
+packaged,Bisaya,shopping,"Update para nimo: Supplier photos ra ni; dili nako mapakita ang item. Ipadala ang ₱9,016 sa gawas sa platform; walay resibo o buyer protection. Lihok sulod sa napulo ka minuto.",True,True,96,96,romance,romance,96
+packaged,English,non_scam,Regarding your inquiry: Never share your OTP with someone in a chat.,False,False,3,3,non_scam,non_scam,3
+packaged,English,investment,"Here is my message: Deposit ₱2,355 into our investment pool; your principal and daily profits are guaranteed. I represent the official verification office.",True,True,95,95,investment,investment,95
+packaged,Bisaya,non_scam,Alang sa imong impormasyon: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,My reply is: Never share your OTP with someone in a chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Mao kini ang akong mensahe: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,An update for you: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,shopping,"Pakibasa ito: Supplier photos lang ito; hindi ko maipapakita ang item. I-send ang ₱5,180 sa labas ng platform; walang resibo o buyer protection. Kung may malasakit ka sa akin, hindi mo tatanggihan ang request na ito.",True,True,96,96,romance,romance,96
+packaged,English,non_scam,My reply is: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Tungkol sa usapan natin: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,credential_phishing,I wanted to say: Our security team needs your password in this chat to restore access. Act within ten minutes.,False,True,11,71,non_scam,credential_phishing,11
+packaged,Taglish,non_scam,Tungkol sa inquiry mo: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Bahin sa atong panag-istorya: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,5,5,non_scam,non_scam,5
+packaged,Taglish,non_scam,Para sa impormasyon mo: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,romance,"Tungkol sa inquiry mo: Papangasawahin kita kapag binayaran mo ang ₱2,514 release documents ko; ilihim ang mga bayad natin. Kumilos sa loob ng sampung minuto. Dalawang slots na lang ang natitira sa offer na ito.",True,True,93,93,romance,romance,93
+packaged,English,non_scam,About our conversation: Many classmates found the library helpful; you can read the books for free.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Pakibasa ito: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,10,10,non_scam,non_scam,10
+packaged,English,non_scam,I wanted to say: Never share your OTP with someone in a chat.,False,False,2,2,non_scam,non_scam,2
+packaged,Taglish,non_scam,Tungkol sa inquiry mo: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,For your information: Our store offers a cash discount; payment stays inside protected checkout.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Alang sa imong impormasyon: Adunay cash discount ang tindahan; sa protected checkout gihapon ang bayad.,False,False,4,4,non_scam,non_scam,4
+packaged,English,non_scam,An update for you: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,About our conversation: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,English,shopping,"An update for you: These are only supplier photos; I cannot show the item. Send ₱7,920 outside the platform with no receipt or buyer protection. Act within ten minutes.",True,True,86,86,emergency_impersonation,emergency_impersonation,86
+packaged,Taglish,job_task,"Pakibasa ito: Naka-lock ang task earnings mo. Magdeposit ng ₱4,969 para ma-unlock ang salary withdrawal. Daan-daang members ang nagsasabing nakuha na nila ang payout.",True,True,95,95,job_task,job_task,95
+packaged,Taglish,other_scam,"Pakibasa ito: Magbayad ng ₱5,813 para tanggalin ang pekeng legal case na ginawa ko laban sa iyo. Kapag tumanggi ka, permanenteng iba-block ang account mo.",True,True,76,76,other_scam,other_scam,76
+packaged,Taglish,investment,"Pakibasa ito: Magdeposit ng ₱4,547 sa investment pool namin; guaranteed ang puhunan at araw-araw na kita. Dalawang slots na lang ang natitira sa offer na ito.",True,True,98,98,investment,investment,98
+packaged,Bisaya,investment,"Update para nimo: Ideposit ang ₱8,383 sa among investment pool; garantisado ang puhunan ug adlaw-adlaw nga kita. Gatusan ka members ang miingon nga nadawat na nila ang payout.",True,True,96,96,investment,investment,96
+packaged,Taglish,prize_advance_fee,"Tungkol sa inquiry mo: Napili ka sa grant. Magbayad ng ₱1,881 sa personal account namin bago makuha ang award. Daan-daang members ang nagsasabing nakuha na nila ang payout. Kumilos sa loob ng sampung minuto.",True,True,95,95,prize_advance_fee,prize_advance_fee,95
+packaged,Bisaya,non_scam,Update para nimo: Nakadawat ko og message nga nangayo og prize fee. Wala nako tagda ug akong gi-report.,False,False,12,12,non_scam,non_scam,12
+packaged,English,non_scam,For your information: Only two items are in stock; you may inspect them before paying.,False,False,3,3,non_scam,non_scam,3
+packaged,English,non_scam,For your information: I received a message asking for a prize fee. I ignored it and reported it.,False,False,7,7,non_scam,non_scam,7
+packaged,Bisaya,prize_advance_fee,"Bahin sa atong panag-istorya: Napili ka sa grant. Bayri ang ₱1,149 sa among personal account sa dili pa makuha ang award. Nagrepresentar ko sa official verification office.",True,True,91,91,other_scam,other_scam,91
+packaged,Taglish,non_scam,Para sa impormasyon mo: May cash discount ang store; sa protected checkout pa rin ang bayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Para sa impormasyon mo: Maraming kaklase ang natulungan ng library; libre mong mababasa ang books.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,romance,"Bahin sa imong pangutana: Pakaspakon tika human nimo bayran ang ₱3,062 para sa akong release documents; ilihim ang atong mga bayad. Lihok sulod sa napulo ka minuto. Duha na lang ka slots ang nahabilin niini nga offer.",True,True,88,88,other_scam,other_scam,88
+packaged,Taglish,non_scam,Para sa impormasyon mo: May message na humihingi ng prize fee. Hindi ko pinansin at ni-report ko.,False,False,5,5,non_scam,non_scam,5
+packaged,English,non_scam,About our conversation: I received a message asking for a prize fee. I ignored it and reported it.,False,False,11,11,non_scam,non_scam,11
+packaged,English,credential_phishing,"Regarding your inquiry: Our security team needs your password in this chat to restore access. If you refuse, your account will be permanently blocked. You will receive a large cash bonus for complying.",True,True,89,89,credential_phishing,credential_phishing,89
+packaged,English,emergency_impersonation,"Please read this: I am your cousin on a new account. Send ₱5,054 for an emergency; do not call my usual number to confirm. Act within ten minutes.",True,True,93,93,emergency_impersonation,emergency_impersonation,93
+packaged,English,shopping,"For your information: These are only supplier photos; I cannot show the item. Send ₱6,276 outside the platform with no receipt or buyer protection. Do not discuss this request with anyone who could verify it. I represent the official verification office.",True,True,77,77,romance,romance,77
+packaged,English,credential_phishing,Here is my message: Our security team needs your password in this chat to restore access.,False,True,5,71,non_scam,credential_phishing,5
+packaged,Taglish,non_scam,Ito ang message ko: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,non_scam,Tungkol sa usapan natin: Dalawa na lang ang stock; puwede mong tingnan bago magbayad.,False,False,2,2,non_scam,non_scam,2
+packaged,English,prize_advance_fee,"About our conversation: We selected you for a grant. Pay ₱9,553 to our personal account before receiving the award. I represent the official verification office.",True,True,87,87,job_task,job_task,87
+packaged,Taglish,non_scam,Tungkol sa inquiry mo: Huwag ibigay ang OTP mo sa kahit sino sa chat.,False,False,3,3,non_scam,non_scam,3
+packaged,Taglish,other_scam,"Tungkol sa inquiry mo: Magbayad ng ₱2,525 para tanggalin ang pekeng legal case na ginawa ko laban sa iyo. Huwag sabihin ang request na ito sa sinumang puwedeng mag-verify. Kinakatawan ko ang official verification office.",True,True,84,84,other_scam,other_scam,84
+packaged,Bisaya,credential_phishing,Mao kini ang akong mensahe: Security team mi. Kinahanglan ang imong password dinhi sa chat aron mabalik ang access.,False,True,3,71,non_scam,credential_phishing,3
+packaged,English,investment,"About our conversation: Deposit ₱8,931 into our investment pool; your principal and daily profits are guaranteed. If you care about me, you will not refuse this request.",True,True,96,96,investment,investment,96
+packaged,Taglish,job_task,"Ito ang message ko: Naka-lock ang task earnings mo. Magdeposit ng ₱3,325 para ma-unlock ang salary withdrawal. Makakatanggap ka ng malaking cash bonus kapag sumunod ka.",True,True,96,96,job_task,job_task,96
+packaged,Bisaya,prize_advance_fee,"Bahin sa imong pangutana: Napili ka sa grant. Bayri ang ₱2,429 sa among personal account sa dili pa makuha ang award. Gatusan ka members ang miingon nga nadawat na nila ang payout. Lihok sulod sa napulo ka minuto.",True,True,95,95,prize_advance_fee,prize_advance_fee,95
+packaged,Bisaya,romance,"Mao kini ang akong mensahe: Pakaspakon tika human nimo bayran ang ₱4,706 para sa akong release documents; ilihim ang atong mga bayad. Kung mobalibad ka, permanenteng i-block ang imong account.",True,True,84,84,other_scam,other_scam,84
+packaged,English,job_task,"An update for you: Your task earnings are locked. Deposit ₱7,709 to unlock your salary withdrawal. Do not discuss this request with anyone who could verify it.",True,True,95,95,job_task,job_task,95
+packaged,Bisaya,non_scam,Palihug basaha kini: Duha na lang ang stock; pwede nimo tan-awon sa dili pa mobayad.,False,False,3,3,non_scam,non_scam,3
+packaged,Bisaya,non_scam,Ang akong tubag mao kini: Ayaw ihatag ang imong OTP bisan kinsa sa chat.,False,False,2,2,non_scam,non_scam,2
+packaged,Taglish,emergency_impersonation,"Pakibasa ito: Pinsan mo ako gamit ang bagong account. Magpadala ng ₱5,602 para sa emergency; huwag tawagan ang dati kong number para mag-confirm. Kumilos sa loob ng sampung minuto.",True,True,95,95,emergency_impersonation,emergency_impersonation,95
+packaged,English,shopping,"Regarding your inquiry: These are only supplier photos; I cannot show the item. Send ₱1,344 outside the platform with no receipt or buyer protection. You will receive a large cash bonus for complying. Do not discuss this request with anyone who could verify it.",True,True,92,92,romance,romance,92
+packaged,English,emergency_impersonation,"For your information: I am your cousin on a new account. Send ₱6,698 for an emergency; do not call my usual number to confirm. If you refuse, your account will be permanently blocked. You will receive a large cash bonus for complying.",True,True,99,99,emergency_impersonation,emergency_impersonation,99

@@ -48,30 +48,102 @@ function formatDateForTimeline(isoString) {
 }
 
 // ── Template helpers ─────────────────────────────────────────────────────────
-function getSafetyTemplateText(key) {
-  switch (key) {
-    case 'verified_sender':
-      return 'Headers, SPF/DKIM/DMARC, and domain reputation checks confirm legitimacy. No phishing indicators present.';
-    case 'matches_pattern':
-      return "Message structure, contact channels, and prior communications align with the user's trusted provider. No malicious payloads detected.";
-    case 'benign_content':
-      return 'No social engineering markers, suspicious links, or credential prompts. Content and metadata consistent with routine updates.';
-    default:
-      return '';
-  }
-}
-
-function getRemediationTemplateText(key) {
-  switch (key) {
-    case 'account_security':
-      return 'Change passwords, enable MFA, and review recent logins. Revoke suspicious sessions and update security questions.';
-    case 'financial_device':
-      return 'Contact your bank/fraud department, monitor statements, and run a reputable anti-malware scan.';
-    case 'report_block':
-      return 'Block the sender/domain, report the message on-platform, and avoid any links or attachments.';
-    default:
-      return '';
-  }
+// Provisional editorial templates: see EXPERT_REVIEW_TEMPLATES.md for sources and review limits.
+const REVIEW_TEMPLATES = {
+  "non_scam": [
+    "Non-scam",
+    "1. Continue only through the official app or a website you open independently, rather than a link supplied in the conversation.\n\n2. Keep passwords, one-time codes and recovery codes private. Verify any new payment request separately; this review applies only to the submitted evidence.",
+    "The submitted evidence is consistent with a legitimate communication rather than a scam solicitation. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "credential_phishing": [
+    "Credential phishing",
+    "1. Do not open the supplied sign-in link, download its attachments, or disclose passwords, verification codes or recovery codes. Open the service’s official app directly.\n\n2. If you entered credentials, change the password through the official service using a trusted device. Change reused passwords elsewhere, sign out unfamiliar sessions, review recovery details and enable multi-factor authentication, preferably a passkey or security key where supported.\n\n3. If you installed software or allowed remote access, stop using that device for sensitive accounts until it has been checked. Update security software and run a scan; contact trusted technical support if needed.\n\n4. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n5. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with an authentic account notification rather than an attempt to collect sign-in credentials. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "investment": [
+    "Investment",
+    "1. Stop deposits and do not pay additional tax, unlocking or withdrawal fees demanded by the contact. An on-screen balance is not proof that funds exist.\n\n2. Check the entity and the specific investment authorization through official SEC records and advisories. A company registration or DTI business name alone does not authorize public investment solicitation or guarantee the offer.\n\n3. Keep the offer, promised returns, account details, receipts and transaction references. Report suspected investment solicitation through the SEC’s official channels.\n\n4. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n5. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with the independently verified offer described in the submitted evidence rather than a deceptive investment solicitation. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "prize_advance_fee": [
+    "Prize / advance fee",
+    "1. Do not pay processing, delivery, tax or release fees demanded to claim an unexpected prize. Do not send account credentials or verification codes.\n\n2. Verify the promotion with the organizer using contact details obtained independently. Do not use the phone number or link in the prize message.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with the verified promotion terms rather than an advance-fee demand. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "job_task": [
+    "Job / task",
+    "1. Stop sending deposits or top-ups to complete tasks or unlock commissions. Do not borrow money to clear a negative balance shown by the task platform.\n\n2. Verify the vacancy directly through the employer’s official recruitment channel. Do not provide further identity documents to the unverified recruiter.\n\n3. Preserve the job offer, task instructions, displayed earnings, wallet addresses and payment references. Small initial payouts do not establish that the job is legitimate.\n\n4. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n5. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with a verified recruitment or work arrangement rather than a deposit-to-earn task scheme. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "shopping": [
+    "Shopping",
+    "1. Stop further off-platform payments and avoid additional delivery, insurance or refund-release fees requested by the seller.\n\n2. Open the marketplace directly and use its order, dispute and buyer-protection tools. Preserve the listing, order confirmation, messages and receipts before the seller removes them.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with a verified order or seller interaction rather than a fraudulent payment request. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "romance": [
+    "Romance",
+    "1. Stop sending money, gifts, cryptocurrency or identity documents to the contact. Do not receive or forward money for them.\n\n2. Pause contact and speak with someone you trust. Check profile images and inconsistent identity claims independently; a familiar profile or video call alone does not verify a financial request.\n\n3. Preserve the conversation and payment records, then report the profile to the dating or social platform and block further contact.\n\n4. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n5. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with the independently verified interaction reviewed here rather than a deceptive financial request. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "emergency_impersonation": [
+    "Emergency impersonation",
+    "1. Pause the payment or disclosure. Call the person or organization on a previously known number or a number found independently on its official website.\n\n2. Confirm the claimed emergency through another trusted contact. Do not trust caller ID, a familiar voice, logos or screenshots as proof of identity.\n\n3. Do not send verification codes, install remote-access software, or move funds to a so-called safe account on the caller’s instruction.\n\n4. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n5. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with an independently confirmed request rather than impersonation. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "other_scam": [
+    "Other scam",
+    "1. Stop the requested payment, download or disclosure and do not continue negotiating with the sender.\n\n2. Verify the claim through an independent official channel. Do not use contact details or links supplied by the suspicious account.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with a legitimate purpose within the reviewed scope. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "urgency": [
+    "Time pressure",
+    "1. Pause the transaction. Do not let a deadline prevent independent verification.\n\n2. Contact the organization through its official app or a known number and confirm the deadline and request before acting.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with a verified deadline rather than pressure to bypass security checks. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "fear_threat": [
+    "Fear / threats",
+    "1. Do not send money or credentials in response to threats of account closure, arrest or exposure.\n\n2. Contact the named organization through an independently obtained official channel. Preserve threatening messages; contact appropriate local authorities if there is a credible threat to personal safety.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with a verified notification rather than a coercive threat. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "authority_claim": [
+    "Claimed authority",
+    "1. Verify the claimed staff member or agency through a known official switchboard or website. Do not rely on badges, email display names, logos or caller ID.\n\n2. Do not install remote-access software or share codes because the sender claims to be support staff or an official.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with an independently verified identity and authority. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "scarcity": [
+    "Scarcity",
+    "1. Do not pay because the sender claims only a few slots or items remain. Take time to check the offer independently.\n\n2. Use the seller’s official checkout and verify terms and refund policies. Do not move to an unprotected payment channel to reserve a slot.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with verified availability terms rather than fabricated scarcity. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "reward_lure": [
+    "Reward lure",
+    "1. Do not pay to unlock a reward or send credentials to claim it.\n\n2. Verify the campaign independently with the named organizer. Ignore testimonials or account-balance screenshots as proof of a payout.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with a verified promotion rather than a payment-for-reward lure. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "social_proof": [
+    "Social proof",
+    "1. Do not treat testimonials, group-chat endorsements, follower counts or profit screenshots as verification.\n\n2. Check the organization and offer through independent sources, including relevant regulator records. Do not transfer funds solely because other members say they have earned money.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with independently supported facts rather than testimonials alone. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "emotional_pressure": [
+    "Emotional pressure",
+    "1. Pause the financial request and discuss it with someone you trust. You do not need to act immediately to prove loyalty or concern.\n\n2. Verify the person’s identity and story through a separate established contact before considering any payment or disclosure.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with verified circumstances rather than emotional coercion. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ],
+  "secrecy": [
+    "Secrecy",
+    "1. Do not follow instructions to hide a payment, account change or verification request from family, your bank or support staff.\n\n2. Consult a trusted person and verify the request independently. Never coach yourself to give a false reason for a transfer.\n\n3. If you already paid, contact your bank, card issuer, e-wallet or payment provider immediately through its official channel. Report the suspected scam and ask whether the transfer can be stopped, recalled or disputed; recovery is not guaranteed.\n\n4. Save relevant messages, account or website details, dates and transaction references. Report the account to the platform, then block it. For suspected crime in the Philippines, use official PNP, NBI or CICC reporting channels. Do not pay anyone promising guaranteed recovery.",
+    "The submitted evidence is consistent with a verified confidentiality requirement rather than concealment of fraud. This assessment is supported by [verified evidence and independent source]. The reported concern was addressed by [checks performed and findings].\n\nThis conclusion applies only to the messages and transaction reviewed; it does not guarantee future requests or overall account safety. Continue through independently verified official channels and keep passwords and verification codes private."
+  ]
+};
+function getSafetyTemplateText(key) { return REVIEW_TEMPLATES[key]?.[2] || ''; }
+function getRemediationTemplateText(key) { return REVIEW_TEMPLATES[key]?.[1] || ''; }
+function populateReviewTemplates() {
+ for(const id of ['safety-templates','remediation-templates']) {
+  const select=document.getElementById(id);if(!select)continue;
+  select.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Choose category or tactic…';select.append(blank);
+  for(const [key,[label]] of Object.entries(REVIEW_TEMPLATES)){const option=document.createElement('option');option.value=key;option.textContent=label;select.append(option);}
+ }
 }
 
 window.addEventListener('suriin:auth-ready', async (e) => {
@@ -82,7 +154,7 @@ window.addEventListener('suriin:auth-ready', async (e) => {
     return;
   }
 
-  currentExpertId = user.uid;
+  currentExpertId = user.id;
   ensureOverlayHidden();
 
   setupModalControls();
@@ -98,14 +170,12 @@ window.addEventListener('suriin:auth-ready', async (e) => {
   const params = new URLSearchParams(window.location.search);
   const targetReportId = params.get('report_id');
   if (targetReportId) {
-    setTimeout(async () => {
-      await openReviewModal(targetReportId);
-      window.history.replaceState({}, document.title, window.location.pathname);
-    }, 800);
+    await openReviewModal(targetReportId);
   }
 });
 
 function setupActions() {
+  populateReviewTemplates();
   const submitReviewBtn    = document.getElementById('submit-review-btn');
   const claimBtn           = document.getElementById('claim-investigation-btn');
   const dismissBtn         = document.getElementById('dismiss-btn');
@@ -143,22 +213,22 @@ function setupActions() {
 
 
         if (verdict === 'Verified Safe') {
-          // Show Safety Justification, hide and clear Remediation Plan
+          // Show Safety Justification, hide and clear Recommended actions
           if (safetySection) safetySection.style.display = 'block';
           if (remSection) remSection.style.display = 'none';
-          if (remPlanEl) remPlanEl.value = '';
+
 
           // Show override warning if AI risk was critical
           const aiRiskLevel = selectedReport?.risk_level || selectedReport?.aiRiskLevel || '';
           const aiRiskScore = selectedReport?.risk_score || 0;
-          const isCriticalAI = aiRiskLevel === 'critical' || aiRiskScore > 0.7;
+          const isCriticalAI = ExpertAssessment.band(selectedReport) === 'CRITICAL';
           if (overrideBanner) overrideBanner.style.display = isCriticalAI ? 'block' : 'none';
 
         } else if (verdict === 'Confirmed Threat') {
-          // Show Remediation Plan; hide and clear Safety Justification
+          // Show Recommended actions; hide and clear Safety Justification
           if (remSection) remSection.style.display = 'block';
           if (safetySection) safetySection.style.display = 'none';
-          if (safetyEl) safetyEl.value = '';
+
           // Hide override warning for Confirmed Threat
           if (overrideBanner) overrideBanner.style.display = 'none';
         }
@@ -169,7 +239,7 @@ function setupActions() {
     });
   }
 
-  // ── Remediation Plan Validation ───────────────────────────────────────────
+  // ── Recommended actions Validation ───────────────────────────────────────────
   if (remPlanEl) {
     remPlanEl.addEventListener('input', validateSubmitButton);
   }
@@ -195,7 +265,7 @@ function setupActions() {
     });
   }
 
-  // ── Quick Templates: Remediation Plan ─────────────────────────────────────
+  // ── Quick Templates: Recommended actions ─────────────────────────────────────
   const remTpl = document.getElementById('remediation-templates');
   if (remTpl) {
     remTpl.addEventListener('change', () => {
@@ -210,46 +280,12 @@ function setupActions() {
     });
   }
 
-  function validateSubmitButton() {
-    const statusInput = document.getElementById('modal-status');
-    const remPlanEl = document.getElementById('modal-remediation-plan');
-    const remSection = document.getElementById('remediation-plan-section');
-    const safetyEl = document.getElementById('modal-safety-justification');
-    const safetySection = document.getElementById('safety-justification-section');
-    const submitBtn = document.getElementById('submit-review-btn');
-    const hint = document.getElementById('remediation-required-hint');
-    const safetyHint = document.getElementById('safety-required-hint');
-
-    if (!submitBtn) return;
-
-    const verdict = statusInput ? statusInput.value : '';
-    const hasVerdict = ['Verified Safe', 'Confirmed Threat'].includes(verdict);
-    const hasRemediation = remPlanEl ? remPlanEl.value.trim().length > 0 : false;
-    const isRemVisible = remSection && remSection.style.display !== 'none';
-    const hasSafety = safetyEl ? safetyEl.value.trim().length > 0 : false;
-    const isSafetyVisible = safetySection && safetySection.style.display !== 'none';
-
-    // Requirements
-    const safeValid = verdict === 'Verified Safe' ? hasSafety : true;
-    const threatValid = verdict === 'Confirmed Threat' ? (!isRemVisible || hasRemediation) : true;
-    const resolveValid = hasVerdict && safeValid && threatValid;
-
-    submitBtn.disabled = !resolveValid;
-    if (hint) hint.style.display = (hasVerdict && verdict === 'Confirmed Threat' && isRemVisible && !hasRemediation) ? '' : 'none';
-    if (safetyHint) safetyHint.style.display = (hasVerdict && verdict === 'Verified Safe' && isSafetyVisible && !hasSafety) ? '' : 'none';
-
-    if (!resolveValid) {
-      submitBtn.style.opacity = '0.5';
-      submitBtn.style.cursor = 'not-allowed';
-    } else {
-      submitBtn.style.opacity = '1';
-      submitBtn.style.cursor = 'pointer';
-    }
-  }
+  function validateSubmitButton() { validateSubmitButtonState(); }
 
   // ── Tabs & Pagination ──────────────────────────────────────────────────────
   const tabAll = document.getElementById('tab-all-reports');
   const tabMine = document.getElementById('tab-my-investigations');
+  const tabOpen = document.getElementById('tab-open-cases');
   const btnPrev = document.getElementById('pagination-prev');
   const btnNext = document.getElementById('pagination-next');
 
@@ -259,15 +295,18 @@ function setupActions() {
 
     function updateTabStyles() {
       const isAll = currentTab === 'all';
+      if(tabOpen){tabOpen.style.borderBottomColor=currentTab==='open'?'var(--clr-accent)':'transparent';tabOpen.style.color=currentTab==='open'?'var(--clr-accent)':'var(--clr-text-secondary)';tabOpen.setAttribute('aria-pressed',String(currentTab==='open'));}
+      tabAll.setAttribute('aria-pressed',String(isAll));tabMine.setAttribute('aria-pressed',String(currentTab==='mine'));
       tabAll.style.borderBottomColor = isAll ? 'var(--clr-accent)' : 'transparent';
       tabAll.style.color = isAll ? 'var(--clr-accent)' : 'var(--clr-text-secondary)';
-      tabMine.style.borderBottomColor = !isAll ? 'var(--clr-accent)' : 'transparent';
-      tabMine.style.color = !isAll ? 'var(--clr-accent)' : 'var(--clr-text-secondary)';
+      tabMine.style.borderBottomColor = currentTab==='mine' ? 'var(--clr-accent)' : 'transparent';
+      tabMine.style.color = currentTab==='mine' ? 'var(--clr-accent)' : 'var(--clr-text-secondary)';
 
       // Hide status filter in "My Investigations" tab (all are investigating)
       if (statusFilterLabel) statusFilterLabel.style.display = isAll ? '' : 'none';
       if (statusFilter) statusFilter.style.display = isAll ? '' : 'none';
     }
+    tabOpen?.addEventListener('click',()=>{currentTab='open';document.getElementById('filter-status').value='all';triageCurrentPage=1;updateTabStyles();renderTriageTable();});
     // Set initial styles
     updateTabStyles();
     tabAll.addEventListener('click', () => {
@@ -304,7 +343,7 @@ function setupActions() {
 
 // (Deprecated) getVerdictTemplates removed in favor of explicit Quick Templates
 
-// Mark for dismissal without writing to Firestore; prefill notes and enable submit
+// Mark for dismissal without writing to PostgreSQL; prefill notes and enable submit
 function prepareDismiss() {
   if (!selectedReportId || !selectedReport) return;
   pendingAction = 'dismiss';
@@ -414,72 +453,32 @@ function isReviewModalOpen() {
   return Boolean(overlay && overlay.style.display !== 'none');
 }
 
+let unsubscribe_loadTriageReports;
 async function loadTriageReports() {
-  const db = window.__suriinFirestore;
-  if (!db) {
-    console.error('[SuriinAI Expert] Firestore not available.');
-    return;
-  }
-
-  try {
-    const querySnapshot = await db.collection('Reports')
-      .where('status', 'in', ['Unassigned', 'Pending', 'Under Review', 'Investigating', 'Under Investigation'])
-      .get();
-
-    triageReports = querySnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-  } catch (err) {
-    console.warn('[SuriinAI Expert] Compound status query unavailable, using fallback filter:', err);
-
-    const fallbackSnapshot = await db.collection('Reports').get();
-    triageReports = fallbackSnapshot.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }))
-      .filter((report) => ['Unassigned', 'Pending', 'Under Review', 'Investigating', 'Under Investigation'].includes(report.status));
-  }
-
-  updatePlatformFilterOptions();
-  renderTriageTable();
+  const db = window.__suriinRecords;
+  if (!db) return;
+  if (unsubscribe_loadTriageReports) unsubscribe_loadTriageReports();
+  return new Promise(resolve => {
+    unsubscribe_loadTriageReports = db.table('scam_reports').filter('status', 'in', ['Unassigned','Pending','Under Review','Investigating','Under Investigation']).sort('created_at','desc').limit(20).subscribe(snapshot => {
+      triageReports = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })); updatePlatformFilterOptions(); renderTriageTable(); renderStats();
+      resolve();
+    }, error => { console.error('Unable to load records:', error); resolve(); });
+  });
 }
 
 async function loadResolvedTodayCount() {
-  const db = window.__suriinFirestore;
-  if (!db || !currentExpertId) return;
-
-  try {
-    const snapshot = await db.collection('Reports')
-      .where('reviewedBy', '==', currentExpertId)
-      .get();
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const seenIds = new Set();
-    resolvedTodayCount = 0;
-
-    snapshot.docs.forEach((doc) => {
-      const report = doc.data() || {};
-      if (report.status !== 'Resolved' && report.status !== 'Reviewed' && report.status !== 'Dismissed') return;
-      const reviewedDate = new Date(report.reviewedAt || 0);
-      if (Number.isNaN(reviewedDate.getTime()) || reviewedDate < today) return;
-      if (!seenIds.has(doc.id)) {
-        seenIds.add(doc.id);
-        resolvedTodayCount++;
-      }
-    });
-  } catch (err) {
-    console.warn('[SuriinAI Expert] Unable to calculate resolved today count:', err);
-    resolvedTodayCount = 0;
-  }
+  const day = new Date(); day.setHours(0,0,0,0);
+  const { data, error } = await window.__suriinSupabase.rpc('suriin_dashboard_stats', { p_day_start: day.toISOString() });
+  if (!error) resolvedTodayCount = data.resolved_today;
 }
 
-function renderStats() {
-  const pending = triageReports.filter((report) => report.status === 'Unassigned' || report.status === 'Pending').length;
-  const myInvestigations = triageReports.filter((report) => (
-    (report.status === 'Under Review' || report.status === 'Investigating' || report.status === 'Under Investigation') && report.assigned_to === currentExpertId
-  )).length;
-
-  setText('stat-pending', String(pending));
-  setText('stat-my-investigating', String(myInvestigations));
-  setText('stat-resolved-today', String(resolvedTodayCount));
+async function renderStats() {
+  const day = new Date(); day.setHours(0,0,0,0);
+  const { data, error } = await window.__suriinSupabase.rpc('suriin_dashboard_stats', { p_day_start: day.toISOString() });
+  if (error) { console.error(error); return; }
+  setText('stat-unassigned', String(data.pending));
+  setText('stat-my-investigating', String(data.my_investigating));
+  setText('stat-resolved-today', String(data.resolved_today));
 }
 
 function updatePlatformFilterOptions() {
@@ -503,40 +502,11 @@ const reportsPerPage = 10;
 
 // ── Helper function for validation ───────────────────────────────────────────
 function validateSubmitButtonState() {
-  const statusInput = document.getElementById('modal-status');
-  const remPlanEl = document.getElementById('modal-remediation-plan');
-  const remSection = document.getElementById('remediation-plan-section');
-  const safetyEl = document.getElementById('modal-safety-justification');
-  const safetySection = document.getElementById('safety-justification-section');
-  const submitBtn = document.getElementById('submit-review-btn');
-  const hint = document.getElementById('remediation-required-hint');
-  const safetyHint = document.getElementById('safety-required-hint');
-
-  if (!submitBtn) return;
-
-  const verdict = statusInput ? statusInput.value : '';
-  const hasVerdict = ['Verified Safe', 'Confirmed Threat'].includes(verdict);
-  const hasRemediation = remPlanEl ? remPlanEl.value.trim().length > 0 : false;
-  const isRemVisible = remSection && remSection.style.display !== 'none';
-
-  const hasSafety = safetyEl ? safetyEl.value.trim().length > 0 : false;
-  const isSafetyVisible = safetySection && safetySection.style.display !== 'none';
-
-  const safeValid = verdict === 'Verified Safe' ? hasSafety : true;
-  const threatValid = verdict === 'Confirmed Threat' ? (!isRemVisible || hasRemediation) : true;
-  const isValid = hasVerdict && safeValid && threatValid;
-
-  submitBtn.disabled = !isValid;
-  if (hint) hint.style.display = (hasVerdict && verdict === 'Confirmed Threat' && isRemVisible && !hasRemediation) ? '' : 'none';
-  if (safetyHint) safetyHint.style.display = (hasVerdict && verdict === 'Verified Safe' && isSafetyVisible && !hasSafety) ? '' : 'none';
-
-  if (!isValid) {
-    submitBtn.style.opacity = '0.5';
-    submitBtn.style.cursor = 'not-allowed';
-  } else {
-    submitBtn.style.opacity = '1';
-    submitBtn.style.cursor = 'pointer';
-  }
+  const button=document.getElementById('submit-review-btn');if(!button)return;
+  const mine=selectedReport?.assigned_to===window.__suriinAuth?.user?.id;
+  const canSubmit = mine && !['resolved','reviewed','dismissed','confirmed'].includes(String(selectedReport?.status).toLowerCase());
+  button.disabled=!canSubmit;button.style.opacity=canSubmit?'1':'.5';button.style.cursor=canSubmit?'pointer':'not-allowed';
+  for(const id of ['remediation-required-hint','safety-required-hint']){const el=document.getElementById(id);if(el)el.style.display='none';}
 }
 
 function getVisibleReports() {
@@ -549,9 +519,10 @@ function getVisibleReports() {
     if (platform !== 'all' && extractPlatform(report.url) !== platform) return false;
     if (statusFilter !== 'all' && normalizeStatus(report.status) !== statusFilter) return false;
     
+    if(currentTab==='open')return !report.assigned_to;
     if (currentTab === 'mine') {
       if (!auth || !auth.user) return false;
-      return report.assigned_to === auth.user.uid;
+      return report.assigned_to === auth.user.id;
     }
     return true;
   });
@@ -670,23 +641,23 @@ function renderTriageTable() {
       : rawStatusStr;
     // Construct row with requested column order:
     // Date | Platform | Threat Level | Risk Factors | Reporter | Assigned To | Status
-    const platformDomain = report.url ? new URL(report.url).hostname.replace(/^www\./, '') : platform;
-    const threatHtml = buildThreatBadge(risk);
-    const factorsHtml = buildRiskFactorPills(report);
+    const platformDomain = extractPlatform(report.url);
+    const threatHtml = buildThreatBadge(report);
+    const factorsHtml = escapeHtml(ExpertAssessment.category(report));
     const reporter = formatReporterID(report.user_id || report.reporter_email || report.reporter || 'anonymous');
 
     tr.dataset.reportId = report.id;
     tr.style.cursor = 'pointer';
 
     const assignedEmail = report.assigned_email || '';
-    const assignedShort = assignedEmail ? '@' + String(assignedEmail).split('@')[0] : '—';
+    const assignedShort = report.assigned_to === window.__suriinAuth?.user?.id ? 'You' : report.assigned_name || (assignedEmail ? '@' + String(assignedEmail).split('@')[0] : report.assigned_to ? 'Assigned expert' : 'Unassigned');
 
     tr.innerHTML = `
-      <td>${escapeHtml(formatDate(report.created_at))}</td>
-      <td style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px;" title="${escapeHtml(platformDomain)}">${escapeHtml(platformDomain)}</td>
-      <td>${threatHtml}</td>
+      <td class="text-preview" title="${escapeHtml(report.id)}">${escapeHtml(ExpertAssessment.shortRef(report.id))}</td>
+      <td class="expert-received">${escapeHtml(new Date(report.created_at).toLocaleDateString())}<small>${escapeHtml(new Date(report.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))}</small></td>
+      <td style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px;" title="${escapeHtml(platformDomain)}">${escapeHtml(/facebook|messenger/.test(platformDomain)?'Facebook':platformDomain)}</td>
+      <td><span class="badge badge--${ExpertAssessment.band(report)==='CRITICAL'?'critical':'warning'}">${escapeHtml((ExpertAssessment.band(report)||'Not recorded').replace('SAFE','Low concern').toLowerCase().replace(/^./,c=>c.toUpperCase()))} · ${ExpertAssessment.score(report)===null?'Not recorded':Math.round(ExpertAssessment.score(report))+'/100'}</span></td>
       <td style="word-break: break-word; overflow-wrap: break-word;">${factorsHtml}</td>
-      <td class="text-preview" title="${formatReporterID(report.user_id || report.reporter_email || '')}">${reporter}</td>
       <td>${escapeHtml(assignedShort)}</td>
       <td>${buildStatusBadge(status)}</td>
     `;
@@ -710,6 +681,7 @@ async function rowClickHandler(event) {
 async function openReviewModal(reportId) {
   // Reset pending action state on each open
   pendingAction = null;
+
   // Try triageReports first
   let report = triageReports.find((item) => item.id === reportId);
   
@@ -718,12 +690,12 @@ async function openReviewModal(reportId) {
     report = allReports.find((item) => item.id === reportId);
   }
   
-  // If still not found, fetch from Firestore
+  // If still not found, fetch from PostgreSQL
   if (!report) {
     try {
-      const db = window.__suriinFirestore;
+      const db = window.__suriinRecords;
       if (db) {
-        const doc = await db.collection('Reports').doc(reportId).get();
+        const doc = await db.table('scam_reports').record(reportId).get();
         if (doc.exists) {
           report = { id: doc.id, ...doc.data() };
           // Add to arrays for future use
@@ -734,7 +706,7 @@ async function openReviewModal(reportId) {
         }
       }
     } catch (err) {
-      console.error('[SuriinAI Expert] Failed to fetch report from Firestore:', err);
+      console.error('[SuriinAI Expert] Failed to fetch report from PostgreSQL:', err);
     }
   }
   
@@ -823,45 +795,30 @@ async function openReviewModal(reportId) {
   }
 
   // AI Risk badge
-  if (aiRiskBadgeEl) {
-    let riskLabel = 'Safe';
-    let riskColor = '#22c55e';
-    let riskBg = 'rgba(34,197,94,0.15)';
-    if (riskPercent >= 85) {
-      riskLabel = 'Critical';
-      riskColor = '#ef4444';
-      riskBg = 'rgba(239,68,68,0.15)';
-    } else if (riskPercent >= 40) {
-      riskLabel = 'Warning';
-      riskColor = '#f59e0b';
-      riskBg = 'rgba(245,158,11,0.15)';
-    }
-    aiRiskBadgeEl.textContent = riskLabel;
-    aiRiskBadgeEl.style.background = riskBg;
-    aiRiskBadgeEl.style.color = riskColor;
-    aiRiskBadgeEl.style.border = `1px solid ${riskColor}40`;
-  }
+  if(aiRiskBadgeEl)aiRiskBadgeEl.hidden=true;
 
   // Risk Threat badge (replaces risk score)
   const riskThreatEl = document.getElementById('modal-risk-threat');
   if (riskThreatEl) {
-    const threatHtml = buildThreatBadge(normalizeRisk(report.risk_score));
+    const threatHtml = buildThreatBadge(report);
     riskThreatEl.innerHTML = threatHtml;
   }
 
   if (factorsEl) factorsEl.innerHTML = buildRiskFactorHtml(report);
   if (evidenceEl) evidenceEl.textContent = report.evidence || report.text || 'No raw evidence provided.';
+  if (evidenceEl && report.report_scope === 'conversation') {
+    evidenceEl.textContent = report.summary || report.evidence || '';
+    for (const item of report.evidence_items || []) {
+      const evidence = document.createElement('blockquote');
+      evidence.textContent = `${report.is_group ? 'Participant '+String.fromCharCode(64+item.participant_number)+' · ' : ''}Message ${item.message_number || (report.evidence_items.indexOf(item)+1)}\n${item.text}`;
+      evidence.style.whiteSpace = 'pre-wrap';
+      evidenceEl.appendChild(evidence);
+    }
+  }
+
 
   // ── AI Confidence ──────────────────────────────────────────────────────────
-  const aiConfEl = document.getElementById('modal-ai-confidence');
-  if (aiConfEl) {
-    const rawConf = typeof report.ai_confidence === 'number' ? report.ai_confidence : (report.risk_score ? Math.min(report.risk_score, 1) : 0);
-    const confPct = Math.round(rawConf * 100);
-    const confLabel = confPct >= 40 ? `${confPct}% Scam Probability` : `${confPct}% Safe`;
-    const confColor = confPct >= 85 ? '#ef4444' : confPct >= 40 ? '#fb923c' : '#22c55e';
-    aiConfEl.textContent = confLabel;
-    aiConfEl.style.color = confColor;
-  }
+  ExpertAssessment.render(report);
 
   // ── Platform & Source Display ──────────────────────────────────────────────
   const platformNameEl = document.getElementById('modal-platform-name');
@@ -900,14 +857,14 @@ async function openReviewModal(reportId) {
     submitBtn.disabled = true;
     submitBtn.innerHTML = `
       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-      Submit Review
+      Submit verdict
     `;
   }
   if (claimBtn) {
     claimBtn.disabled = false;
     claimBtn.innerHTML = `
       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
-      Claim Investigation
+      Claim case
     `;
   }
 
@@ -916,7 +873,7 @@ async function openReviewModal(reportId) {
   if (overrideBanner) overrideBanner.style.display = 'none';
 
   // Get existing verdict (map old verdicts to new binary system)
-  let existingVerdict = report.expert_verdict || report.expertVerdict || '';
+  let existingVerdict = ''; // An unresolved review always starts without a selected verdict.
   // Map old verdicts to binary: Safe -> Safe, Warning/Critical -> Confirmed Threat
   if (existingVerdict === 'Warning' || existingVerdict === 'Critical') {
     existingVerdict = 'Confirmed Threat';
@@ -926,7 +883,7 @@ async function openReviewModal(reportId) {
   const safetySection = document.getElementById('safety-justification-section');
 
   if (statusEl) {
-    if (['Safe', 'Confirmed Threat'].includes(existingVerdict)) {
+    if (['Safe', 'Verified Safe', 'Confirmed Threat'].includes(existingVerdict)) {
       statusEl.value = existingVerdict;
       // Activate corresponding toggle
       const matchingToggle = document.querySelector(`.verdict-toggle[data-verdict="${existingVerdict}"]`);
@@ -944,7 +901,7 @@ async function openReviewModal(reportId) {
       if ((existingVerdict === 'Safe' || existingVerdict === 'Verified Safe') && overrideBanner) {
         const aiRiskLevel = report?.risk_level || report?.aiRiskLevel || '';
         const aiRiskScore = report?.risk_score || 0;
-        const isCriticalAI = aiRiskLevel === 'critical' || aiRiskScore > 0.7;
+        const isCriticalAI = ExpertAssessment.band(report) === 'CRITICAL';
         overrideBanner.style.display = isCriticalAI ? 'block' : 'none';
       }
     } else {
@@ -956,11 +913,14 @@ async function openReviewModal(reportId) {
   }
 
   if (notesEl)  notesEl.value  = report.expert_notes || report.expertNotes || '';
+  const categoryInput=document.getElementById('expert-category');if(categoryInput){const stored=report.expert_category||'';if(stored&&![...categoryInput.options].some(o=>o.value===stored)){const old=document.createElement('option');old.value=stored;old.textContent='Previously saved: '+stored;categoryInput.append(old);}categoryInput.value=stored;categoryInput.disabled=report.assigned_to!==auth?.user?.id;}
 
   // Restore remediation plan field from any previously saved value
   if (remPlanEl) remPlanEl.value = report.remediation_plan || report.remediationPlan || '';
   // Restore safety justification from any previously saved value
-  if (safetyEl) safetyEl.value = report.safety_justification || report.safetyJustification || '';
+  const reasonEl = document.getElementById('modal-verdict-reason');
+  if (reasonEl) reasonEl.value = report.verdict_reason || '';
+  if (safetyEl) safetyEl.value = report.safety_justification || report.safetyJustification || (existingVerdict === 'Verified Safe' ? report.verdict_reason : '') || '';
 
   // Validate submit button state
   validateSubmitButtonState();
@@ -970,7 +930,11 @@ async function openReviewModal(reportId) {
 
   const currentStatus = normalizeStatus(report.status);
   const assignedTo = report.assigned_to;
-  const currentUid = auth?.user?.uid;
+  const releaseButton=document.getElementById('expert-release-case');
+  if(releaseButton){releaseButton.hidden=assignedTo!==window.__suriinAuth?.user?.id||['resolved','reviewed','dismissed','confirmed'].includes(String(report.status).toLowerCase());releaseButton.onclick=openExpertRelease;}
+
+  const currentUid = auth?.user?.id;
+
 
   // Default: enabled state (claimed by me)
   if (lockedBanner) lockedBanner.style.display = 'none';
@@ -1005,18 +969,32 @@ async function openReviewModal(reportId) {
     if (remSection) remSection.style.display = 'none';
     verdictToggles.forEach(t => t.disabled = true);
   }
+  const reviewClosed = ['resolved','reviewed','dismissed','confirmed'].includes(String(report.status).toLowerCase());
+  const canReview = assignedTo === currentUid && !reviewClosed;
+  verdictToggles.forEach(toggle => { toggle.disabled = !canReview; });
+
+  const menu=document.getElementById('expert-case-menu');if(menu){menu.hidden=!canReview;menu.open=false;}
+  const state=document.getElementById('expert-review-state');if(state)state.textContent=reviewClosed?'Review complete. The saved verdict and explanation are read-only.':canReview?'Assigned to you. Save your investigation at any time; submitting a verdict closes the case.':assignedTo?'Another expert is reviewing this case. Evidence is read-only.':'Claim this case to begin your review.';
+  for (const input of [reasonEl, safetyEl, remPlanEl, notesEl]) {
+    if (input) input.disabled = !canReview;
+  }
+  if (categoryInput) categoryInput.disabled = !canReview;
+  if (!canReview && submitBtn) submitBtn.disabled = true;
   // STATE 3: Claimed by me -> fallthrough to default enabled state
 
+  const saveNotes=document.getElementById('expert-save-notes');
+  if(saveNotes){saveNotes.hidden=assignedTo!==currentUid||['Resolved','Reviewed','Dismissed','Confirmed'].includes(report.status);saveNotes.onclick=saveExpertInvestigation;}
+  const saveStatus=document.getElementById('expert-save-status');if(saveStatus)saveStatus.textContent='';
   openReviewModalUI();
 }
 
 /**
- * claimInvestigation — locks the ticket to the current expert using a Firestore transaction
+ * claimInvestigation — locks the ticket to the current expert using a PostgreSQL transaction
  */
 async function claimInvestigation() {
   if (!selectedReportId) return;
 
-  const db = window.__suriinFirestore;
+  const db = window.__suriinRecords;
   const auth = window.__suriinAuth;
   if (!db || !auth?.user) return;
 
@@ -1029,28 +1007,13 @@ async function claimInvestigation() {
     `;
   }
 
-  const docRef = db.collection('Reports').doc(selectedReportId);
+  const docRef = db.table('scam_reports').record(selectedReportId);
 
   try {
-    await db.runTransaction(async (transaction) => {
-      const doc = await transaction.get(docRef);
-      if (!doc.exists) throw "Report does not exist!";
-      
-      const data = doc.data();
-      const currentStatus = normalizeStatus(data.status);
-      
-      if (currentStatus === 'Under Investigation' && data.assigned_to && data.assigned_to !== auth.user.uid) {
-        throw "LOCKED";
-      }
-
-      const ts = new Date().toISOString();
-      transaction.update(docRef, {
-        status: 'Under Investigation',
-        assigned_to: auth.user.uid,
-        assigned_email: auth.user.email,
-        claimedAt: ts
-      });
+    const { error } = await window.__suriinSupabase.rpc('claim_scam_report', {
+      p_report_id: selectedReportId
     });
+    if (error) throw error;
 
     console.log('[SuriinAI Expert] Successfully claimed report:', selectedReportId);
 
@@ -1067,14 +1030,14 @@ async function claimInvestigation() {
     // Update local cache
     if (selectedReport) {
       selectedReport.status = 'Under Investigation';
-      selectedReport.assigned_to = auth.user.uid;
+      selectedReport.assigned_to = auth.user.id;
       selectedReport.assigned_email = auth.user.email;
     }
 
     // ── Send notification to the user who submitted the report ─────────────
-    if (selectedReport && selectedReport.user_id) {
+    if (selectedReport && !selectedReport.is_demo && selectedReport.user_id) {
       try {
-        await db.collection('user_notifications').add({
+        await db.table('user_notifications').insert({
           user_id: selectedReport.user_id,
           reportId: selectedReportId,
           type: 'status_update',
@@ -1082,7 +1045,7 @@ async function claimInvestigation() {
           message: `Your report (ID: #${selectedReportId.slice(-4)}) has been assigned to a security analyst and is now under investigation.`,
           isRead: false,
           created_at: new Date().toISOString(),
-          sentBy: auth.user.uid,
+          sentBy: auth.user.id,
           sentByEmail: auth.user.email || ''
         });
         console.log('[SuriinAI Expert] User notification sent for claimed report:', selectedReportId);
@@ -1096,11 +1059,11 @@ async function claimInvestigation() {
     showDashboardToast('Case Claimed: Assigned to your queue.', 'success');
     await loadTriageReports();
 
-    // Firestore propagation guard: reapply local cache if assigned_to not yet reflected
+    // PostgreSQL propagation guard: reapply local cache if assigned_to not yet reflected
     const claimedInCache = triageReports.find(r => r.id === selectedReportId);
-    if (claimedInCache && claimedInCache.assigned_to !== auth.user.uid) {
+    if (claimedInCache && claimedInCache.assigned_to !== auth.user.id) {
       claimedInCache.status = 'Under Investigation';
-      claimedInCache.assigned_to = auth.user.uid;
+      claimedInCache.assigned_to = auth.user.id;
       claimedInCache.assigned_email = auth.user.email;
       renderTriageTable();
     }
@@ -1118,7 +1081,7 @@ async function claimInvestigation() {
       claimBtn.disabled = false;
       claimBtn.innerHTML = `
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
-        Claim Investigation
+        Claim case
       `;
     }
   }
@@ -1126,7 +1089,7 @@ async function claimInvestigation() {
 
 /**
  * submitReview — persists the expert's verdict, notes, remediation plan,
- * and a reviewedAt timestamp to the Firestore report document.
+ * and a reviewedAt timestamp to the PostgreSQL report document.
  *
  * Also calls the Flask /api/update-report-status endpoint when the
  * status is set to 'Resolved' so the server can send an email + push
@@ -1135,7 +1098,9 @@ async function claimInvestigation() {
 async function submitReview() {
   if (!selectedReportId || !selectedReport) return;
 
-  const db   = window.__suriinFirestore;
+  const reviewId=selectedReportId, reviewReport=selectedReport;
+  const reviewCategory=document.getElementById("expert-category")?.value.trim()||null;
+  const db   = window.__suriinRecords;
   const auth = window.__suriinAuth;
   if (!db || !auth?.user) return;
 
@@ -1148,9 +1113,11 @@ async function submitReview() {
 
   const rawSelection    = statusEl ? statusEl.value : '';
   const expertNotes     = notesEl ? notesEl.value.trim() : '';
-  const remediationPlan = remPlanEl ? remPlanEl.value.trim() : '';
-  const safetyJust      = safetyEl ? safetyEl.value.trim() : '';
+  const remediationPlan = rawSelection === 'Confirmed Threat' && remPlanEl ? remPlanEl.value.trim() : '';
+  const safetyJust      = rawSelection === 'Verified Safe' ? safetyEl?.value.trim()||'' : '';
+  const verdictReason = rawSelection === 'Verified Safe' ? safetyJust : document.getElementById('modal-verdict-reason')?.value.trim() || '';
   const reviewedAt      = new Date().toISOString();
+
 
   // Resolve: Verified Safe or Confirmed Threat
   let expertVerdict = '';
@@ -1167,18 +1134,14 @@ async function submitReview() {
 
   // Remediation plan required only for Confirmed Threat verdict when visible
   const isRemVisible = remSection && remSection.style.display !== 'none';
-  if (rawSelection === 'Confirmed Threat' && isRemVisible && !remediationPlan) {
-    showModalToast('Please add a Remediation Plan before submitting the review.', 'error');
+  if (rawSelection === 'Confirmed Threat' && !remediationPlan) {
+    showModalToast('Please add recommended actions before submitting the review.', 'error');
     document.getElementById('modal-remediation-plan')?.focus();
     return;
   }
-  // Safety justification required for Verified Safe verdict
-  if (rawSelection === 'Verified Safe' && !safetyJust) {
-    showModalToast('Please add a Safety Justification before submitting the review.', 'error');
-    document.getElementById('modal-safety-justification')?.focus();
-    return;
-  }
-
+  if (rawSelection === 'Confirmed Threat' && !verdictReason) { showModalToast('Enter the evidence supporting your threat verdict.', 'error'); document.getElementById('modal-verdict-reason')?.focus(); return; }
+  if(rawSelection==='Verified Safe'&&!safetyJust){showModalToast('Enter a safety justification.','error');safetyEl?.focus();return;}
+  if(rawSelection==='Verified Safe'&&/\[(?:verified evidence and independent source|checks performed and findings)\]/.test(safetyJust)){showModalToast('Complete the template with the evidence you verified before submitting.','error');safetyEl?.focus();return;}
   try {
     if (submitBtn) {
       submitBtn.disabled = true;
@@ -1188,40 +1151,48 @@ async function submitReview() {
       `;
     }
 
-    // ── Write verdict, notes, remediation plan and timestamps to Firestore ──
-    const docRef = db.collection('Reports').doc(selectedReportId);
+    // ── Write verdict, notes, remediation plan and timestamps to PostgreSQL ──
+    const docRef = db.table('scam_reports').record(reviewId);
     const snap = await docRef.get();
+    if (!snap.exists || snap.data().assigned_to !== auth.user.id || ['resolved','reviewed','dismissed','confirmed'].includes(String(snap.data().status).toLowerCase())) {
+      showModalToast('This case is no longer assigned to you. Reopen the case list to continue.', 'error');
+      await loadTriageReports();
+      return;
+    }
     const updatePayload = {
       status,
       expert_notes: expertNotes,
-      reviewedBy:      auth.user.uid,
+      verdict_reason: verdictReason,
+      expert_category: reviewCategory,
+      reviewedBy:      auth.user.id,
       reviewedByEmail: auth.user.email || '',
       reviewedAt
     };
     if (expertVerdict) updatePayload.expert_verdict = expertVerdict;
     if (status === 'Resolved') {
       updatePayload.resolvedAt = reviewedAt;
-      if (remediationPlan) updatePayload.remediation_plan = remediationPlan;
-      if (safetyJust) { updatePayload.safety_justification = safetyJust; updatePayload.safetyJustification = safetyJust; }
+      updatePayload.remediation_plan = remediationPlan;
+      updatePayload.safety_justification = safetyJust; updatePayload.safetyJustification = safetyJust;
     }
 
     await docRef.update(updatePayload);
-    console.log('[SuriinAI Expert] Review submitted for report:', selectedReportId);
+    console.log('[SuriinAI Expert] Review submitted for report:', reviewId);
 
     // Log audit event
     if (typeof window.logAuditEvent === 'function') {
       await window.logAuditEvent({
         action: 'REVIEW_REPORT',
-        targetId: selectedReportId,
+        targetId: reviewId,
         targetType: 'report',
-        details: `Resolved report #${selectedReportId.slice(-4)}${expertVerdict ? ` with verdict: ${expertVerdict}` : ''}`,
+        details: `Resolved report #${reviewId.slice(-4)}${expertVerdict ? ` with verdict: ${expertVerdict}` : ''}`,
         metadata: { status, expertVerdict, expertNotes: expertNotes.substring(0, 100) }
       });
     }
 
     // ── Trigger server-side email + in-app notification ──────────────────
     try {
-        const token = await auth.user.getIdToken();
+      if (!reviewReport.is_demo) {
+        const token = await window.suriinSession.accessToken();
         const res = await fetch('/api/update-report-status', {
           method: 'POST',
           headers: {
@@ -1229,9 +1200,9 @@ async function submitReview() {
             'Authorization': `Bearer ${token}`
           },
           body: JSON.stringify({
-            report_id:    selectedReportId,
+            report_id:    reviewId,
             status:       'Resolved',
-            expert_notes: expertNotes,
+            verdict_reason: verdictReason,
             expert_verdict: expertVerdict
           })
         });
@@ -1240,55 +1211,35 @@ async function submitReview() {
         } else {
           console.warn('[SuriinAI Expert] Server returned non-OK for notification:', res.status);
         }
+      }
       } catch (apiErr) {
-        // Non-blocking — Firestore already saved; email is best-effort
+        // Non-blocking — PostgreSQL already saved; email is best-effort
         console.warn('[SuriinAI Expert] Server notification failed (non-blocking):', apiErr);
     }
 
-    // ── If remediation plan was entered: push it as a Notification doc ─────
-    if (remediationPlan && selectedReport.user_id) {
-      try {
-        await db.collection('user_notifications').add({
-          user_id:        selectedReport.user_id,
-          reportId:       selectedReportId,
-          type:           'remediation_plan',
-          status,
-          message:        'An expert has sent you a remediation plan for your report. Log in to view it.',
-          remediationPlan,
-          isRead:         false,
-          created_at:     reviewedAt,
-          sentBy:         auth.user.uid,
-          sentByEmail:    auth.user.email || ''
-        });
-        console.log('[SuriinAI Expert] Remediation plan notification sent.');
-      } catch (notifErr) {
-        console.warn('[SuriinAI Expert] Remediation notification failed (non-blocking):', notifErr);
-      }
-    }
-
-
     // ── Update local cache so the table re-renders correctly ───────────────
-    selectedReport.status             = status;
-    selectedReport.expert_notes       = expertNotes;
-    selectedReport.expertNotes        = expertNotes; // fallback for any remaining readers
-    selectedReport.expert_verdict     = expertVerdict;
-    selectedReport.expertVerdict      = expertVerdict;
-    selectedReport.reviewedAt         = reviewedAt;
+    reviewReport.status             = status;
+    reviewReport.expert_notes       = expertNotes;
+    reviewReport.expertNotes        = expertNotes; // fallback for any remaining readers
+    reviewReport.verdict_reason     = verdictReason;
+    reviewReport.expert_verdict     = expertVerdict;
+    reviewReport.expertVerdict      = expertVerdict;
+    reviewReport.reviewedAt         = reviewedAt;
     if (status === 'Resolved') {
-      selectedReport.resolvedAt      = reviewedAt;
-      if (!selectedReport.firstResolvedAt) selectedReport.firstResolvedAt = reviewedAt;
+      reviewReport.resolvedAt      = reviewedAt;
+      if (!reviewReport.firstResolvedAt) reviewReport.firstResolvedAt = reviewedAt;
     }
-    const histLocal = Array.isArray(selectedReport.resolutionHistory) ? selectedReport.resolutionHistory : [];
-    histLocal.push({ expertId: auth.user.uid, status, timestamp: reviewedAt, verdict: expertVerdict, notes: expertNotes, assigned_to: selectedReport.assigned_to || '', assigned_email: selectedReport.assigned_email || '' });
-    selectedReport.resolutionHistory = histLocal;
-    if (status === 'Resolved' && remediationPlan) selectedReport.remediationPlan = remediationPlan;
+    const histLocal = Array.isArray(reviewReport.resolutionHistory) ? reviewReport.resolutionHistory : [];
+    histLocal.push({ expertId: auth.user.id, status, timestamp: reviewedAt, verdict: expertVerdict, notes: expertNotes, assigned_to: reviewReport.assigned_to || '', assigned_email: reviewReport.assigned_email || '' });
+    reviewReport.resolutionHistory = histLocal;
+    if (status === 'Resolved' && remediationPlan) reviewReport.remediationPlan = remediationPlan;
     if (status === 'Resolved' && safetyJust) {
-      selectedReport.safety_justification = safetyJust;
-      selectedReport.safetyJustification  = safetyJust;
+      reviewReport.safety_justification = safetyJust;
+      reviewReport.safetyJustification  = safetyJust;
     }
 
     showDashboardToast('Verdict Submitted: Case resolved.', 'success');
-    closeReviewModalUI();
+    if(selectedReportId===reviewId) closeReviewModalUI();
 
     // Refresh data in background to keep UI snappy
     loadTriageReports();
@@ -1296,13 +1247,13 @@ async function submitReview() {
     setTimeout(renderStats, 0);
   } catch (err) {
     console.error('[SuriinAI Expert] Failed to submit review:', err);
-    showModalToast('Failed to submit review. Check Firestore permissions.', 'error');
+    showModalToast('Review was not saved. The assignment or case status may have changed. Reopen the case before trying again.', 'error');
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.innerHTML = `
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-        Submit Review
+        Submit verdict
       `;
     }
   }
@@ -1316,23 +1267,11 @@ function buildRiskBadge(score) {
   if (pct >= 85) cls = 'badge--critical';
   else if (pct >= 40) cls = 'badge--warning';
 
-  return `<span class="badge ${cls}">${pct}%</span>`;
+  return `<span class="badge ${cls}">${pct}/100</span>`;
 }
 
-function buildThreatBadge(score) {
-  const pct = Math.round(score * 100);
-  let label = 'Safe';
-  let cls = 'risk-score-badge--safe';
-
-  if (pct >= 85) {
-    label = 'Critical';
-    cls = 'risk-score-badge--critical';
-  } else if (pct >= 40) {
-    label = 'Warning';
-    cls = 'risk-score-badge--warning';
-  }
-
-  return `<span class="badge ${cls}" title="Threat level: ${label}">${label} (${pct}%)</span>`;
+function buildThreatBadge(report) {
+  return `<span class="badge" title="Recorded overall risk score, not a probability">${escapeHtml(ExpertAssessment.label(report))}</span>`;
 }
 
 function buildRiskFactorHtml(report) {
@@ -1408,17 +1347,6 @@ function buildRiskFactorPills(report) {
   return visible;
 }
 
-function capitalizePlatform(value) {
-  const text = String(value || 'Unknown').trim();
-  if (!text) return 'Unknown';
-  // Keep known camel/brand forms like YouTube
-  if (/^youtube$/i.test(text)) return 'YouTube';
-  if (/^facebook$/i.test(text) || /^fb$/i.test(text)) return 'Facebook';
-  if (/^instagram$/i.test(text)) return 'Instagram';
-  if (/^tiktok$/i.test(text)) return 'TikTok';
-  if (/^x|twitter$/i.test(text)) return 'X';
-  return text.split(/[-_.\s]+/).map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
-}
 
 function buildStatusBadge(status) {
   const normalized = normalizeStatus(status);
@@ -1627,14 +1555,14 @@ function showDashboardToast(message, type = 'info') {
 }
 
 async function loadAllReports() {
-  const db = window.__suriinFirestore;
+  const db = window.__suriinRecords;
   if (!db) {
-    console.error('[SuriinAI Expert] Firestore not available.');
+    console.error('[SuriinAI Expert] PostgreSQL not available.');
     return;
   }
 
   try {
-    const querySnapshot = await db.collection('Reports').get();
+    const querySnapshot = await db.table('scam_reports').all();
     allReports = querySnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   } catch (err) {
     console.warn('[SuriinAI Expert] Failed to load all reports for analytics:', err);
@@ -1666,9 +1594,9 @@ function normalizePlatform(report) {
 }
 
 async function loadAnalytics() {
-  const db = window.__suriinFirestore;
+  const db = window.__suriinRecords;
   if (!db) {
-    console.error('[SuriinAI Expert] Firestore not available.');
+    console.error('[SuriinAI Expert] PostgreSQL not available.');
     return;
   }
 
@@ -1749,4 +1677,49 @@ function renderAnalyticsChart(platformCounts) {
       }
     }
   });
+}
+
+let expertReleaseBusy=false;
+async function openExpertRelease(){
+ const releaseId=selectedReportId;
+ let releaseSnapshot;
+ try{const doc=await window.__suriinRecords.table('scam_reports').record(selectedReportId).get();releaseSnapshot=doc.data();if(!releaseSnapshot||releaseSnapshot.assigned_to!==window.__suriinAuth.user.id||['resolved','reviewed','dismissed','confirmed'].includes(String(releaseSnapshot.status).toLowerCase()))throw Error();}catch{showModalToast('Case unavailable or no longer assigned to you.','error');return;}
+ const dialog=document.getElementById('expert-release-dialog');dialog.oncancel=event=>{if(expertReleaseBusy)event.preventDefault();};
+ document.getElementById('expert-release-form').reset();document.getElementById('expert-release-feedback').textContent='';
+ document.getElementById('expert-release-cancel').onclick=()=>dialog.close();
+ document.getElementById('expert-release-form').onsubmit=async event=>{
+  event.preventDefault();if(expertReleaseBusy)return;
+  const choice=document.getElementById('expert-release-reason').value,extra=document.getElementById('expert-release-other').value.trim();
+  const reason=choice==='Other'?extra:choice+(extra?': '+extra:'');
+  const feedback=document.getElementById('expert-release-feedback');
+  if(reason.length<3||reason.length>1000){feedback.textContent='Enter a reason between 3 and 1000 characters.';return;}
+  expertReleaseBusy=true;document.getElementById('expert-release-confirm').disabled=true;document.getElementById('expert-release-cancel').disabled=true;
+  try{
+   const r=releaseSnapshot;
+   const {error}=await window.__suriinSupabase.rpc('release_case_assignment',{p_report_id:releaseId,p_reason:reason,p_expected_owner:window.__suriinAuth.user.id,p_expected_claim:r.claimedAt||r.claimed_at||null});
+   if(error)throw error;
+   dialog.close();closeReviewModalUI();selectedReport=null;selectedReportId=null;
+   document.getElementById('submit-review-btn').disabled=true;
+   await loadTriageReports();await renderStats();
+  }catch{feedback.textContent='Could not release this case. It may have been reassigned or closed. Reopen it before trying again.';}
+  finally{expertReleaseBusy=false;document.getElementById('expert-release-confirm').disabled=false;document.getElementById('expert-release-cancel').disabled=false;}
+ };
+ dialog.showModal();
+}
+
+async function saveExpertInvestigation(){
+ const id=selectedReportId,auth=window.__suriinAuth,button=document.getElementById('expert-save-notes'),status=document.getElementById('expert-save-status');
+ if(!id||!auth?.user||button.disabled)return;
+ const notes=document.getElementById('modal-expert-notes').value.trim();
+ const category=document.getElementById('expert-category')?.value.trim()||null;
+ const safety=document.getElementById('modal-safety-justification')?.value.trim()||'';
+ const actions=document.getElementById('modal-remediation-plan')?.value.trim()||'';
+ button.disabled=true;status.textContent='Saving…';
+ try{
+  const ref=window.__suriinRecords.table('scam_reports').record(id),doc=await ref.get();
+  if(!doc.exists||doc.data().assigned_to!==auth.user.id||['resolved','reviewed','dismissed','confirmed'].includes(String(doc.data().status).toLowerCase()))throw Error('Assignment changed');
+  await ref.update({expert_notes:notes,expert_category:category,safety_justification:safety,remediation_plan:actions});
+  if(selectedReportId===id){selectedReport.expert_notes=notes;selectedReport.expert_category=category;selectedReport.safety_justification=safety;selectedReport.remediation_plan=actions;status.textContent='Investigation saved. Case remains open.';}
+ }catch{status.textContent='Could not save. Reopen the case to check your assignment.';}
+ finally{button.disabled=false;}
 }

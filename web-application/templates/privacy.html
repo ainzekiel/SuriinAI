@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Suriin AI — Full Privacy Policy and Data Agreement.">
@@ -11,6 +13,7 @@
       document.documentElement.classList.add('suriin-cached');
     }
   </script>
+  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body>
 
@@ -30,7 +33,7 @@
     <!-- ── Header ──────────────────────────────────────────────────────── -->
     <header class="dashboard-header">
       <div class="header-brand">
-        <div class="header-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <span class="header-brand__name">Suriin AI</span>
         <span class="header-brand__role">User</span>
       </div>
@@ -159,7 +162,7 @@
     <main class="privacy-standalone">
       <header class="privacy-standalone-header">
         <div class="privacy-brand">
-          <span class="privacy-brand-icon" aria-hidden="true">🛡️</span>
+          <span class="privacy-brand-icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></span>
           <span class="privacy-brand-text">Suriin AI</span>
         </div>
         <button
@@ -175,11 +178,9 @@
     </main>
   </div>
 
-  <!-- Firebase SDK -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+  <!-- Supabase SDK -->
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
 
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>

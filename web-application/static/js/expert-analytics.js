@@ -1,272 +1,69 @@
-// expert-analytics.js - Scam Analytics Dashboard
-
-let threatChart = null;
-let triageImpactChart = null;
-
-function getThemeColor(varName, fallback) {
-  const value = getComputedStyle(document.documentElement)
-    .getPropertyValue(varName)
-    .trim();
-  return value || fallback;
-}
-
-document.addEventListener('DOMContentLoaded', async () => {
-  // Check if user is authenticated
-  await new Promise((resolve) => {
-    firebase.auth().onAuthStateChanged((user) => {
-      if (!user) {
-        window.location.href = '/';
-      }
-      resolve();
-    });
-  });
-
-  // Show dashboard after auth check
-  document.getElementById('dashboard-wrapper').style.display = '';
-  document.getElementById('loading-overlay').style.display = 'none';
-
-  // Load analytics data
-  await loadAnalyticsData();
-});
-
-async function loadAnalyticsData() {
-  try {
-    const currentUser = firebase.auth().currentUser;
-    if (!currentUser) return;
-    const uid = currentUser.uid;
-
-    const db = firebase.firestore();
-    const reportsRef = db.collection('Reports');
-
-    // Query only reports reviewed by the current expert
-    const snapshot = await reportsRef.where('reviewedBy', '==', uid).get();
-
-    const analyticsData = {
-      // KPIs
-      sumResolutionMs: 0,
-      resolutionCount: 0,
-      throughput24h: 0,
-      correctiveActions: 0,
-      complexTriage: 0,
-      // Resolved-only charts
-      threatDist: { safe: 0, warning: 0, critical: 0 },
-      triageImpact: { confirmations: 0, overrides: 0, uncertainty: 0 }
-    };
-
-    const now = Date.now();
-    const day24Ms = 24 * 60 * 60 * 1000;
-
-    snapshot.forEach((doc) => {
-      const report = doc.data() || {};
-
-      // Only count resolved reports
-      const status = String(report.status || '').trim();
-      const isResolved = (status === 'Reviewed' || status === 'Resolved' || status === 'Dismissed');
-      if (!isResolved) return;
-
-      // Skip reopened cases (they were resolved then reopened)
-      const wasReopened = Array.isArray(report.resolutionHistory) && 
-        report.resolutionHistory.some(h => 
-          String(h.status || '').toLowerCase().includes('reopen') ||
-          String(h.action || '').toLowerCase().includes('reopen')
-        );
-      if (wasReopened) return;
-
-      const rs = Number(report.risk_score ?? 0);
-      const expertVerdict = String(report.expert_verdict || report.expertVerdict || '').trim();
-      const expertIsThreat = (expertVerdict === 'Confirmed Threat');
-      const expertIsSafe = (expertVerdict === 'Safe');
-      const aiWarning = rs >= 0.4 && rs < 0.7;
-      const aiCritical = rs >= 0.7;
-      const aiIsThreat = rs >= 0.4; // Warning or Critical
-
-      // Average Resolution Time (claimedAt -> resolvedAt) - ALL TIME
-      const claimedAt = toDate(getFirstNonEmpty(report.claimedAt, report.claimed_at));
-      const resolvedAt = toDate(getFirstNonEmpty(report.resolvedAt, report.reviewedAt, report.dismissedAt));
-      
-      // Skip reports without claimedAt (older reports before this feature)
-      if (claimedAt && resolvedAt) {
-        const diff = resolvedAt.getTime() - claimedAt.getTime();
-        if (diff > 0) {
-          analyticsData.sumResolutionMs += diff;
-          analyticsData.resolutionCount += 1;
-        }
-        
-        // Daily Throughput: last 24 hours only
-        const resolvedTime = resolvedAt.getTime();
-        if ((now - resolvedTime) <= day24Ms) {
-          analyticsData.throughput24h += 1;
-        }
-      }
-
-      // Corrective Actions: expert disagreed with AI - ALL TIME
-      if (expertVerdict) {
-        if (aiIsThreat !== expertIsThreat) analyticsData.correctiveActions += 1;
-      }
-
-      // Complex Triage: AI Warning band - ALL TIME
-      if (aiWarning) analyticsData.complexTriage += 1;
-
-      // Threat Distribution (exclusive, hybrid) - ALL TIME
-      if (aiWarning) {
-        analyticsData.threatDist.warning += 1;
-      } else if (expertIsThreat && aiCritical) {
-        analyticsData.threatDist.critical += 1;
-      } else if (expertIsSafe) {
-        analyticsData.threatDist.safe += 1;
-      }
-
-      // Triage Impact (exclusive stacks) - ALL TIME
-      if (aiWarning) {
-        analyticsData.triageImpact.uncertainty += 1;
-      } else if (expertVerdict) {
-        if (aiIsThreat === expertIsThreat) {
-          analyticsData.triageImpact.confirmations += 1;
-        } else {
-          analyticsData.triageImpact.overrides += 1;
-        }
-      }
-    });
-
-    // Update stat cards
-    const labelEl = document.querySelector('#card-avg-rt .stat-card__label');
-    if (analyticsData.resolutionCount > 0) {
-      const avgMs = Math.floor(analyticsData.sumResolutionMs / analyticsData.resolutionCount);
-      setTextContent('stat-analytics-avg-rt', formatDurationShort(avgMs));
-      if (labelEl) labelEl.textContent = 'Average Resolution Time';
-    } else {
-      setTextContent('stat-analytics-avg-rt', String(analyticsData.throughput24h));
-      if (labelEl) labelEl.textContent = 'Daily Throughput';
-    }
-    setTextContent('stat-analytics-corrective', analyticsData.correctiveActions);
-    setTextContent('stat-analytics-complex', analyticsData.complexTriage);
-
-    // Render charts
-    setTimeout(() => {
-      createTriageImpactChart(analyticsData.triageImpact);
-      createThreatBarChart(analyticsData.threatDist);
-    }, 100);
-  } catch (error) {
-    console.error('Error loading analytics data:', error);
+/* Personal analytics: fetch complete paginated ownership/reviewer sets, then aggregate. */
+(() => {
+ 'use strict';
+ const $=id=>document.getElementById(id),text=(id,value)=>{$(id).textContent=value;};
+ let reports=[],uid=null,loaded=false,busy=false;
+ const charts=new Map();
+ function unavailable(message){
+  for(const key of ['active','total','safe','threat','duration','agreement'])text('ea-'+key,'—');
+  for(const key of ['duration-detail','agreement-detail','changes','registry'])text('ea-'+key,message);
+  for(const c of charts.values())c.destroy();charts.clear();
+  for(const key of ['verdicts','risk','categories','tactics']){text('ea-empty-'+key,message);$('ea-counts-'+key).replaceChildren();}
+  const body=$('ea-check-rows');body.replaceChildren();const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=6;cell.textContent=message;row.append(cell);body.append(row);
+ }
+ function chart(key,counts,empty){
+  const entries=Object.entries(counts),hasData=entries.some(([,n])=>n>0);
+  const list=$('ea-counts-'+key);list.replaceChildren();
+  for(const [label,n] of entries){const li=document.createElement('li');li.textContent=label+': '+n;list.append(li);}
+  if(!entries.length){const li=document.createElement('li');li.textContent=empty;list.append(li);}
+  charts.get(key)?.destroy();charts.delete(key);
+  text('ea-empty-'+key,hasData?'':empty);
+  if(typeof Chart!=='function'){text('ea-empty-'+key,'Chart unavailable. Expand View counts for the data.');return;}
+  const color=getComputedStyle(document.documentElement).getPropertyValue('--clr-text-secondary').trim()||'#aaa';
+  charts.set(key,new Chart($('ea-chart-'+key),{type:'bar',data:{labels:entries.map(([label])=>label),datasets:[{label:'Cases',data:entries.map(([,n])=>n),backgroundColor:'#8178ed',borderRadius:4}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,ticks:{precision:0,color},grid:{color:'rgba(148,163,184,.12)'}},y:{ticks:{color},grid:{display:false}}}}}));
+ }
+ function render(){
+  if(!loaded)return;
+  const period=$('analytics-period').value;
+  const m=ExpertAnalyticsMetrics.summarize(reports,uid,{days:period==='all'?null:Number(period),includeDemo:$('analytics-demo').checked});
+  for(const key of ['active','total','safe','threat'])text('ea-'+key,m[key]);
+  const mins=m.averageMs===null?null:Math.round(m.averageMs/60000);
+  text('ea-duration',mins===null?'—':mins<60?mins+' min':Math.floor(mins/60)+' h '+mins%60+' min');
+  text('ea-duration-detail',m.timed?`Latest claim to resolution · ${m.timed} timed cases out of ${m.total} resolved.`:'No cases with valid claim and resolution times.');
+  text('ea-agreement',m.agreement===null?'—':m.agreement+'%');
+  text('ea-agreement-detail',m.compared?`${m.agreed} agreements out of ${m.compared} comparable reviews.`:'No comparable NLP decisions and expert verdicts in this period.');
+  text('ea-changes',`NLP warning → expert safe: ${m.warningToSafe}. NLP no warning → expert threat: ${m.clearToThreat}. Excluded from comparison: ${m.total-m.compared}.`);
+  chart('verdicts',{'Verified safe':m.safe,'Confirmed threat':m.threat,'Verdict not recorded':m.unknown},'No resolved cases in this period.');
+  chart('risk',m.risks,'No resolved cases in this period.');
+  const confirmed=$('analytics-category-source').value==='confirmed';
+  text('ea-category-description',confirmed?'Expert-recorded categories for confirmed threats only. Missing corrections remain Not recorded.':'Suspected categories from the submitted scan, across all reviewed cases.');
+  chart('categories',confirmed?m.confirmed:m.suspected,confirmed?'No confirmed-threat reviews in this period.':'No resolved cases in this period.');
+  chart('tactics',m.tactics,m.total?'No model-suggested tactics recorded.':'No resolved cases in this period.');
+  const body=$('ea-check-rows');body.replaceChildren();
+  for(const [key,label] of [['business','Business checks'],['links','Link checks'],['message','Message checks']]){
+   const tr=document.createElement('tr');for(const value of [label,...['completed','no_links','unavailable','not_checked','unknown'].map(k=>key!=='links'&&k==='no_links'?'—':m.checks[key][k])]){const td=document.createElement('td');td.textContent=value;tr.append(td);}body.append(tr);
   }
-}
-
-
-function getFirstNonEmpty(...values) {
-  for (const value of values) {
-    const text = String(value || '').trim();
-    if (text) return text;
-  }
-  return '';
-}
-
-
-function createTriageImpactChart(impact) {
-  const el = document.getElementById('analytics-triage-impact');
-  if (!el) return;
-
-  if (triageImpactChart) triageImpactChart.destroy();
-
-  const textPrimary = getThemeColor('--clr-text-primary', '#E5E7EB');
-
-  // Vertical grouped bars: three categories on X, single dataset values
-  const labels = ['Confirmations', 'Overrides', 'Uncertainty'];
-  const data = [impact.confirmations, impact.overrides, impact.uncertainty];
-  const backgroundColors = ['#22c55e', '#ef4444', '#f59e0b'];
-
-  triageImpactChart = new Chart(el, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [{
-        label: 'Number of Cases',
-        data,
-        backgroundColor: backgroundColors,
-        borderWidth: 0
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false }
-      },
-      scales: {
-        x: { ticks: { color: textPrimary }, grid: { display: false } },
-        y: { ticks: { color: textPrimary, precision: 0 }, grid: { color: 'rgba(148,163,184,0.15)' } }
-      }
-    }
-  });
-}
-
-function createThreatBarChart(buckets) {
-  const el = document.getElementById('analytics-threat-bar-chart');
-  if (!el) return;
-
-  if (threatChart) threatChart.destroy();
-
-  const textPrimary = getThemeColor('--clr-text-primary', '#E5E7EB');
-  const barColors = ['#22c55e', '#f59e0b', '#ef4444']; // green, amber, red
-
-  threatChart = new Chart(el, {
-    type: 'bar',
-    data: {
-      labels: ['Safe', 'Warning', 'Critical'],
-      datasets: [{
-        label: 'Reports',
-        data: [buckets.safe, buckets.warning, buckets.critical],
-        backgroundColor: barColors,
-        borderWidth: 0
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: {
-          ticks: { color: textPrimary },
-          grid: { display: false }
-        },
-        y: {
-          ticks: { color: textPrimary, precision: 0 },
-          grid: { color: 'rgba(148,163,184,0.15)' }
-        }
-      }
-    }
-  });
-}
-
-// Helpers for dates
-function toDate(value) {
-  if (!value) return null;
-  try {
-    if (typeof value.toDate === 'function') return value.toDate(); // Firestore Timestamp
-    const d = new Date(value);
-    return isNaN(d.getTime()) ? null : d;
-  } catch {
-    return null;
-  }
-}
-
-function ymd(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-
-function setTextContent(id, value) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = value;
-}
-
-function formatDurationShort(ms) {
-  const totalMinutes = Math.floor(ms / 60000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours <= 0) return `${minutes}m`;
-  if (minutes === 0) return `${hours}h`;
-  return `${hours}h ${minutes}m`;
-}
+  text('ea-registry',Object.entries(m.registry).map(([label,n])=>label+' matches: '+n).join(' · '));
+  text('analytics-feedback',$('analytics-demo').checked?'Demo data included: simulated findings affect these metrics.':`${m.demoCount} demo cases excluded. Metrics reflect your recorded assignments and reviews.`);
+ }
+ async function refresh(){
+  if(busy)return;busy=true;loaded=false;
+  $('analytics-refresh').disabled=true;$('analytics-content').hidden=false;$('analytics-content').setAttribute('aria-busy','true');text('analytics-feedback','Loading analytics…');
+  unavailable('Loading…');
+  try{
+   const user=await window.suriinSession.currentUser();if(!user){window.location.href='/';return;}uid=user.id;
+   const sets=await Promise.all(['assigned_to','reviewedBy','resolved_by_uid','reviewed_by'].map(field=>window.__suriinRecords.table('scam_reports').filter(field,'==',uid).all()));
+   reports=sets.flatMap(set=>set.docs.map(doc=>({id:doc.id,...doc.data()})));loaded=true;
+   render();text('analytics-updated','Last updated '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
+  }catch{
+   reports=[];unavailable('Couldn’t load data. Use Refresh to retry.');
+   text('analytics-feedback','Couldn’t load analytics. Use Refresh to try again.');text('analytics-updated','Update unavailable');
+  }finally{busy=false;$('analytics-refresh').disabled=false;$('analytics-content').setAttribute('aria-busy','false');}
+ }
+ document.addEventListener('DOMContentLoaded',async()=>{
+  $('dashboard-wrapper').style.display='';$('loading-overlay').style.display='none';
+  $('analytics-refresh').addEventListener('click',refresh);
+  for(const id of ['analytics-period','analytics-demo','analytics-category-source'])$(id).addEventListener('change',render);
+  await refresh();
+ });
+})();

@@ -1,175 +1,63 @@
-/**
- * admin-dashboard.js — Admin platform operations and system health metrics.
- */
-
+/* Admin operational overview. Detailed comparisons and charts live in Analytics. */
 'use strict';
-
-window.addEventListener('suriin:auth-ready', (e) => {
-	const { role } = e.detail;
-	if (role !== 'admin') {
-		window.location.href = '/admin-dashboard';
-		return;
-	}
-
-	loadOperationsMetrics();
-	loadBackendHealth();
+window.addEventListener('suriin:auth-ready',event=>{
+  if(event.detail.role!=='admin')return;
+  document.getElementById('admin-overview-refresh').onclick=loadAdminOverview;
+  window.SuriinOversight?.init();
+  loadAdminOverview();
 });
-
-async function loadOperationsMetrics() {
-	const db = window.__suriinFirestore;
-	if (!db) {
-		console.error('[SuriinAI Admin] Firestore not available.');
-		return;
-	}
-
-	try {
-		const reportsSnapshot = await db.collection('Reports').get();
-		const reports = reportsSnapshot.docs.map((doc) => doc.data() || {});
-		const totalReports = reports.length;
-		const pendingReports = reports.filter((r) => r.status === 'Pending').length;
-		const investigatingReports = reports.filter((r) => r.status === 'Under Investigation' || r.status === 'Investigating').length;
-		const reviewedReports = reports.filter((r) => r.status === 'Reviewed').length;
-
-		// Report Lifecycle Funnel (top cards)
-		setText('stat-total-reports', String(totalReports));
-		setText('stat-pending-reports', String(pendingReports));
-		setText('stat-investigating-reports', String(investigatingReports));
-		setText('stat-reviewed-reports', String(reviewedReports));
-
-		const updatedEl = document.getElementById('status-last-updated');
-		if (updatedEl) updatedEl.textContent = new Date().toLocaleString();
-
-		// Remove skeleton classes after data loads
-		document.querySelectorAll('.stat-card__value.is-skeleton').forEach(el => {
-			el.classList.remove('is-skeleton');
-		});
-		document.querySelectorAll('.stat-card__label.is-skeleton').forEach(el => {
-			el.classList.remove('is-skeleton');
-		});
-
-	} catch (err) {
-		console.error('[SuriinAI Admin] Failed to load operations metrics:', err);
-		alert('Failed to load metrics. Check Firestore permissions.');
-	}
+function overviewText(id,value){const el=document.getElementById(id);if(el)el.textContent=value;}
+function overviewList(id,items,empty){
+  const list=document.getElementById(id);list.replaceChildren();
+  for(const item of items.length?items:[{text:empty}]){
+    const li=document.createElement('li'),content=document.createElement(item.href?'a':'span');
+    content.textContent=item.text;if(item.href)content.href=item.href;li.append(content);list.append(li);
+  }
 }
+async function loadAdminOverview(){
+  const button=document.getElementById('admin-overview-refresh');button.disabled=true;
+  const db=window.__suriinRecords,m=window.SuriinAdminMetrics;
+  try {
+    const [reportsResult,usersResult,auditResult,registryResult]=await Promise.allSettled([
+      db.table('scam_reports').all(),db.table('users').all(),db.table('audit_logs').sort('timestamp','desc').limit(10).get(),
+      (async()=>{const {data}=await window.__suriinSupabase.auth.getSession();const response=await fetch('/api/v1/admin/scrapers/status',{headers:{Authorization:`Bearer ${data.session?.access_token || ''}`}});if(!response.ok)throw new Error('Unavailable');return response.json();})()
+    ]);
+    const reports=reportsResult.status==='fulfilled'?reportsResult.value.docs.map(doc=>({id:doc.id,...doc.data()})):null;
+    const users=usersResult.status==='fulfilled'?usersResult.value.docs.map(doc=>({id:doc.id,...doc.data()})):null;
+    window.SuriinOversight?.update(reports,users);
+    const attention=[];
+    if(reports){
+      const counts=m.counts(reports);
+      for(const [id,key] of [['stat-total-reports','total'],['stat-unassigned-reports','unassigned'],['stat-investigating-reports','investigating'],['stat-resolved-reports','resolved']])overviewText(id,counts[key]);
+      if(counts.unassigned)attention.push({text:`${counts.unassigned} unassigned report${counts.unassigned===1?'':'s'} awaiting an expert claim`,href:'/admin-dashboard?cases=unassigned#case-oversight'});
 
-function setText(id, value) {
-	const el = document.getElementById(id);
-	if (el) el.textContent = value;
+    }else{
+      for(const id of ['stat-total-reports','stat-unassigned-reports','stat-investigating-reports','stat-resolved-reports'])overviewText(id,'Unavailable');
+      attention.push({text:'Report counts unavailable. Refresh to try again.'});
+    }
+    const job=registryResult.status==='fulfilled'?registryResult.value.job:null;
+    if(registryResult.status==='rejected')attention.push({text:'Registry refresh status unavailable',href:'/admin-intelligence'});
+    else if(job && ['failed','partial'].includes(job.status))attention.push({text:`Latest registry refresh ${job.status}. Review collection results.`,href:'/admin-intelligence'});
+    overviewList('admin-attention',attention,'✓ Nothing needs attention.');
+    const staffName=id=>{const u=(users||[]).find(u=>u.id===id);return u?.displayName||u?.name||'Staff';};
+    const labels={CLAIM_REPORT:'Report claimed',ASSIGNMENT_CLAIMED:'Report claimed',RELEASE_ASSIGNMENT:'Case released',CASE_STATUS_CHANGED:'Case status updated',REVIEW_REPORT:'Verdict submitted',RESOLVE_REPORT:'Case resolved',ROLE_CHANGE:'Account role updated',SUSPEND_USER:'Expert account disabled',REACTIVATE_USER:'Expert account enabled',PROVISION_EXPERT:'Expert account created'};
+    const activity= auditResult.status==='fulfilled'?auditResult.value.docs.slice(0,5):null;
+    const activityList=document.getElementById('admin-activity');activityList.replaceChildren();
+    if(activity)for(const doc of activity){const log=doc.data(),li=document.createElement('li'),title=document.createElement('strong'),meta=document.createElement('small'),link=document.createElement('a');
+      title.textContent=labels[log.action]||'Staff activity';meta.textContent=staffName(log.actorId)+' · '+new Date(log.timestamp).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+      const isCase=log.targetType==='report';link.textContent=isCase?'View case →':'View event →';link.href=isCase?'/admin-dashboard?case='+encodeURIComponent(log.targetId)+'#case-oversight':'/admin-audit-logs?event='+encodeURIComponent(doc.id);li.append(title,meta,link);activityList.append(li);
+    }
+    if(!activity?.length)overviewList('admin-activity',[],activity?'No recorded activity yet.':'Activity unavailable. Refresh to try again.');
+    const workload=document.getElementById('admin-workload');workload.replaceChildren();
+    const rows=reports&&users?users.filter(u=>String(u.role).toLowerCase()==='expert').map(u=>({id:u.id,name:u.displayName||u.name||'Expert',count:reports.filter(r=>r.assigned_to===u.id&&!m.resolved(r)).length})).sort((a,b)=>b.count-a.count):null;
+    if(rows?.length)for(const r of rows){const tr=document.createElement('tr'),name=document.createElement('td'),count=document.createElement('td'),link=document.createElement('a');link.textContent=r.name;link.href='/admin-analytics?tab=expert-performance&expert='+encodeURIComponent(r.id);name.append(link);count.textContent=r.count;tr.append(name,count);workload.append(tr);}
+    else {const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=2;td.textContent=rows?'No expert accounts yet.':'Workload unavailable.';tr.append(td);workload.append(tr);}
+    overviewText('admin-overview-updated',`Last updated: ${new Date().toLocaleString()}${[reportsResult,usersResult,auditResult,registryResult].some(r=>r.status==='rejected')?' · Some sections unavailable':''}`);
+  }catch{window.SuriinOversight?.update(null,[]);overviewText('admin-overview-updated','Overview unavailable. Refresh to try again.');
+    for(const id of ['stat-total-reports','stat-unassigned-reports','stat-investigating-reports','stat-resolved-reports'])overviewText(id,'Unavailable');
+    for(const id of ['admin-attention','admin-activity'])overviewList(id,[],'Unavailable. Refresh to try again.');
+    const workload=document.getElementById('admin-workload');workload.replaceChildren();
+    const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=2;cell.textContent='Workload unavailable. Refresh to try again.';row.append(cell);workload.append(row);
+  }
+  finally{button.disabled=false;document.querySelectorAll('.stat-card .is-skeleton').forEach(el=>el.classList.remove('is-skeleton'));}
 }
-
-async function loadBackendHealth() {
-	const backendStatusEl = document.getElementById('health-backend-status');
-	const serverTimeEl = document.getElementById('health-server-time');
-	const uptimeEl = document.getElementById('health-uptime');
-	const firebaseAdminEl = document.getElementById('health-firebase-admin');
-	
-	// Services & Detection Engines
-	const firestoreEl = document.getElementById('health-firestore');
-	const firebaseAuthEl = document.getElementById('health-firebase-auth');
-	const nlpModelEl = document.getElementById('health-nlp-model');
-	const roiEngineEl = document.getElementById('health-roi-engine');
-	const blacklistApiEl = document.getElementById('health-blacklist-api');
-	const extensionSyncApiEl = document.getElementById('health-extension-sync-api');
-
-	try {
-		const res = await fetch('/api/health', { method: 'GET' });
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		const data = await res.json();
-
-		// Core Backend
-		if (backendStatusEl) backendStatusEl.innerHTML = '<span class="badge badge--resolved">OK</span>';
-		if (serverTimeEl) renderServerTime(serverTimeEl, data.server_time_utc);
-		if (uptimeEl) uptimeEl.textContent = formatUptime(data.uptime_seconds);
-		// Services & Detection Engines
-		if (firebaseAdminEl) {
-			firebaseAdminEl.innerHTML = data.firebase_admin_ok
-				? '<span class="badge badge--resolved">OK</span>'
-				: '<span class="badge badge--critical">Fail</span>';
-		}
-		
-		// Mock services status (green/ready badges)
-		if (firestoreEl) firestoreEl.innerHTML = '<span class="badge badge--resolved">Connected</span>';
-		if (firebaseAuthEl) firebaseAuthEl.innerHTML = '<span class="badge badge--resolved">Operational</span>';
-		if (nlpModelEl) nlpModelEl.innerHTML = '<span class="badge badge--resolved">Ready</span>';
-		if (roiEngineEl) roiEngineEl.innerHTML = '<span class="badge badge--resolved">Ready</span>';
-		if (blacklistApiEl) blacklistApiEl.innerHTML = '<span class="badge badge--resolved">Ready</span>';
-
-		if (extensionSyncApiEl) {
-			try {
-				const syncRes = await fetch('/api/extension/status', { method: 'GET' });
-				if (!syncRes.ok) throw new Error(`HTTP ${syncRes.status}`);
-				const syncData = await syncRes.json();
-				const syncOk = String(syncData?.status || '').trim().toLowerCase() === 'online';
-				extensionSyncApiEl.innerHTML = syncOk
-					? '<span class="badge badge--resolved">Connected</span>'
-					: '<span class="badge badge--critical">Unavailable</span>';
-			} catch (err) {
-				extensionSyncApiEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-			}
-		}
-		
-	} catch (err) {
-		console.warn('[SuriinAI Admin] Failed to load backend health:', err);
-		if (backendStatusEl) backendStatusEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-		if (firebaseAdminEl) firebaseAdminEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-		
-		// Set services to unavailable on error
-		if (firestoreEl) firestoreEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-		if (firebaseAuthEl) firebaseAuthEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-		if (nlpModelEl) nlpModelEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-		if (roiEngineEl) roiEngineEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-		if (blacklistApiEl) blacklistApiEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-		if (extensionSyncApiEl) extensionSyncApiEl.innerHTML = '<span class="badge badge--critical">Unavailable</span>';
-	}
-}
-
-function renderServerTime(targetEl, isoUtc) {
-	if (!targetEl) return;
-
-	const local = formatDateTime(isoUtc);
-	const utc = formatDateTime(isoUtc, 'UTC');
-	if (!local || !utc) {
-		targetEl.textContent = '—';
-		return;
-	}
-
-	targetEl.textContent = '';
-	const line1 = document.createElement('div');
-	line1.textContent = local;
-	const line2 = document.createElement('div');
-	line2.className = 'system-status__subtext';
-	line2.textContent = `${utc} UTC`;
-	targetEl.appendChild(line1);
-	targetEl.appendChild(line2);
-}
-
-function formatDateTime(isoString, timeZone) {
-	if (!isoString) return '';
-	const d = new Date(isoString);
-	if (Number.isNaN(d.getTime())) return '';
-	const opts = {
-		month: 'short',
-		day: '2-digit',
-		year: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: true,
-	};
-	if (timeZone) opts.timeZone = timeZone;
-	return d.toLocaleString('en-US', opts);
-}
-
-function formatUptime(uptimeSeconds) {
-	const s = Number(uptimeSeconds);
-	if (!Number.isFinite(s) || s < 0) return '—';
-	const seconds = Math.floor(s % 60);
-	const minutes = Math.floor((s / 60) % 60);
-	const hours = Math.floor((s / 3600) % 24);
-	const days = Math.floor(s / 86400);
-	if (days > 0) return `${days}d ${hours}h ${minutes}m ${seconds}s`;
-	if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
-	if (minutes > 0) return `${minutes}m ${seconds}s`;
-	return `${seconds}s`;
-}
-

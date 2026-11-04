@@ -1,20 +1,16 @@
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
 <head>
-  <script>
-    window.addEventListener('error', function(e) {
-      alert('JS ERROR: ' + e.message + ' at ' + e.filename + ':' + e.lineno);
-    });
-    window.addEventListener('unhandledrejection', function(e) {
-      alert('PROMISE ERROR: ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason));
-    });
-  </script>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Suriin AI - Expert Active Triage Dashboard.">
   <title>Suriin AI - Expert Triage</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/expert-assessment.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body>
   <div id="loading-overlay" class="loading-overlay">
@@ -24,7 +20,7 @@
   <div class="dashboard" id="dashboard-wrapper" style="display:none;">
     <header class="dashboard-header">
       <div class="header-brand">
-        <div class="header-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <span class="header-brand__name">Suriin AI</span>
         <span class="header-brand__role">Expert</span>
       </div>
@@ -111,7 +107,7 @@
             <span class="sidebar-link__icon">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             </span>
-            <span class="sidebar-link__text">Scam Analytics</span>
+            <span class="sidebar-link__text">My Analytics</span>
           </a>
           <div class="sidebar-divider"></div>
           <a href="/expert-settings" class="sidebar-link" id="nav-settings">
@@ -128,9 +124,9 @@
         <p class="dashboard-subtitle">Review pending and under-investigation reports with investigation notes.</p>
 
         <div class="stats-grid" style="margin-bottom: var(--space-xl);">
-          <div class="stat-card stat-card--warning" id="card-pending">
-            <div class="stat-card__label">Pending Cases</div>
-            <div class="stat-card__value" id="stat-pending"><div class="skeleton-cell" style="width: 60px; height: 32px;"></div></div>
+          <div class="stat-card stat-card--warning" id="card-unassigned">
+            <div class="stat-card__label">Unassigned Cases</div>
+            <div class="stat-card__value" id="stat-unassigned"><div class="skeleton-cell" style="width: 60px; height: 32px;"></div></div>
           </div>
           <div class="stat-card stat-card--info" id="card-investigating">
             <div class="stat-card__label">My Active Investigations</div>
@@ -149,8 +145,8 @@
           </div>
 
           <div class="triage-tabs" style="display: flex; gap: var(--space-sm); margin-bottom: var(--space-md); border-bottom: 1px solid var(--clr-border);">
-            <button class="tab-btn active" id="tab-all-reports" style="background: none; border: none; border-bottom: 2px solid var(--clr-accent); color: var(--clr-accent); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">All Reports</button>
-            <button class="tab-btn" id="tab-my-investigations" style="background: none; border: none; border-bottom: 2px solid transparent; color: var(--clr-text-secondary); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">My Investigations</button>
+            <button class="tab-btn active" id="tab-all-reports" style="background: none; border: none; border-bottom: 2px solid var(--clr-accent); color: var(--clr-accent); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">All cases</button>
+            <button class="tab-btn" id="tab-my-investigations" style="background: none; border: none; border-bottom: 2px solid transparent; color: var(--clr-text-secondary); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">My cases</button><button type="button" id="tab-open-cases" class="tab-btn">Open cases</button>
           </div>
 
           <div class="filter-bar">
@@ -175,19 +171,9 @@
             </select>
           </div>
 
-          <div style="width: 100%; overflow: visible;">
+          <div class="expert-table-scroll" role="region" aria-label="Case table" tabindex="0">
             <table class="reports-table" id="triage-table" style="table-layout: fixed; width: 100%;">
-              <thead>
-                <tr>
-                    <th style="width: 13%; min-width: 110px;">Date</th>
-                    <th style="width: 13%; min-width: 100px;">Platform</th>
-                    <th style="width: 11%; min-width: 95px;">Threat Level</th>
-                    <th style="width: 22%; min-width: 150px;">Risk Factors</th>
-                    <th style="width: 13%; min-width: 110px;">Reporter</th>
-                    <th style="width: 11%; min-width: 100px;">Assigned To</th>
-                    <th style="width: 17%; min-width: 120px;">Status</th>
-                </tr>
-              </thead>
+              <thead><tr><th>Case</th><th>Received</th><th>Platform</th><th>Overall risk</th><th>Suspected category</th><th>Assigned to</th><th>Status</th></tr></thead>
               <tbody id="triage-tbody">
                 <tr class="skeleton-row"><td colspan="7"><div class="skeleton-cell"></div></td></tr>
                 <tr class="skeleton-row"><td colspan="7"><div class="skeleton-cell"></div></td></tr>
@@ -246,80 +232,18 @@
           This case is currently locked and being investigated by another analyst.
         </div>
 
-        <div class="modal-section">
-          <h3 class="modal-section__title">Platform & Source</h3>
-          
-          <!-- Platform & Source Identifier (50/50 uniform columns) -->
-          <div style="display: flex; align-items: stretch; gap: var(--space-lg); margin-bottom: var(--space-md);">
-            <!-- Left: Platform (50%) -->
-            <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm);">
-              <div style="background: var(--clr-bg-secondary); padding: var(--space-md); border-radius: var(--radius-md); flex: 1; display: flex; flex-direction: column; justify-content: center;">
-                <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Platform</div>
-                <div style="font-size: var(--font-md); font-weight: 600; color: var(--clr-text-primary);" id="modal-platform-name">Unknown</div>
-              </div>
-            </div>
-            
-            <!-- Right: Source Identifier + Link/Badge (50%) -->
-            <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-md);">
-              <!-- Source Identifier Box -->
-              <div style="background: var(--clr-bg-secondary); padding: var(--space-md); border-radius: var(--radius-md); flex: 1; display: flex; flex-direction: column; justify-content: center;">
-                <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Source Identifier</div>
-                <div style="font-size: var(--font-sm); font-weight: 500; color: var(--clr-text-primary); word-break: break-all;" id="modal-source-identifier">—</div>
-              </div>
-              
-            </div>
-          </div>
-        </div>
-
-        <!-- User Context Section (conditional, styled like Raw Evidence) -->
-        <div id="modal-user-context-section" class="modal-section" style="display: none;">
-          <h3 class="modal-section__title">User Context</h3>
-          <div id="modal-user-context" class="modal-extracted-text" style="max-height: 200px; white-space: pre-wrap; font-family: var(--font-sans); font-size: var(--font-sm); line-height: 1.5;">
-            —
-          </div>
-        </div>
-
+        <div class="expert-review-layout"><section class="expert-evidence-column" aria-label="Evidence"><h3 class="expert-column-title">Evidence</h3><p class="expert-platform-line">Platform: <span id="modal-platform-name">Not recorded</span></p>
         <div class="modal-section" id="modal-image-wrapper" style="display:none;">
           <h3 class="modal-section__title">Submitted Image</h3>
           <img id="modal-image" alt="Submitted evidence" style="max-width: 100%; border-radius: var(--radius-md); border: 1px solid var(--clr-border);">
         </div>
 
-        <div class="modal-section">
-          <h3 class="modal-section__title">AI Analysis</h3>
-          
-          <!-- Risk Threat and Risk Factors (30/70 horizontal layout) -->
-          <div style="display: flex; align-items: flex-start; gap: var(--space-lg); margin-bottom: var(--space-md);">
-            <!-- Left: Risk Threat (30%) -->
-            <div style="flex: 0 0 30%; min-width: 0;">
-              <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Risk Threat</div>
-              <div style="font-size: var(--font-sm); color: var(--clr-text-primary);" id="modal-risk-threat">—</div>
-            </div>
-            
-            <!-- Right: Risk Factors (70%) -->
-            <div style="flex: 0 0 70%; min-width: 0;">
-              <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Risk Factors</div>
-              <div style="font-size: var(--font-sm); color: var(--clr-text-primary); line-height: 1.5;" id="modal-risk-factors">No factors</div>
-            </div>
-          </div>
-
-          <!-- AI Confidence row -->
-          <div style="display: flex; align-items: flex-start; gap: var(--space-lg);">
-            <div style="flex: 1; min-width: 0;">
-              <div style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">AI Confidence</div>
-              <div style="font-size: var(--font-sm); font-weight: 600;" id="modal-ai-confidence">—</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-section">
-          <h3 class="modal-section__title">Raw Evidence</h3>
-          <pre id="modal-raw-evidence" class="modal-extracted-text" style="max-height: 240px;"></pre>
-        </div>
-
+        <div class="modal-section"><p id="expert-case-reference" aria-label="Full case reference"></p><div id="expert-assessment"></div></div>
+        </section><section class="expert-review-column" aria-label="Expert review"><h3 class="expert-column-title">Expert review</h3><p id="expert-review-state" role="status"></p>
         <!-- ── Expert Notes ──── -->
         <div class="modal-section" style="margin-bottom: var(--space-md);">
-          <h3 class="modal-section__title">Expert Notes</h3>
-          <textarea id="modal-expert-notes" rows="4" placeholder="Enter internal forensic findings, AI accuracy assessment, and threat indicators (Internal Use Only)." style="width:100%; background: var(--clr-bg-input); color: var(--clr-text-primary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: var(--space-md); margin-top: var(--space-sm);"></textarea>
+          <h3 class="modal-section__title">Expert investigation</h3><label for="expert-category">Expert category (optional correction)</label><select id="expert-category" class="form-input"><option value="">Select a category</option><option value="non_scam">Non-scam</option><option value="credential_phishing">Credential phishing</option><option value="investment">Investment</option><option value="prize_advance_fee">Prize / advance fee</option><option value="job_task">Job / task</option><option value="shopping">Shopping</option><option value="romance">Romance</option><option value="emergency_impersonation">Emergency impersonation</option><option value="other_scam">Other scam</option><option value="unclear">Unclear</option></select><p class="text-muted">Internal notes are visible only to authorized staff.</p><label for="modal-expert-notes">Investigation notes</label>
+          <textarea id="modal-expert-notes" rows="4" placeholder="Add findings and supporting evidence…" style="width:100%; background: var(--clr-bg-input); color: var(--clr-text-primary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: var(--space-md); margin-top: var(--space-sm);"></textarea>
         </div>
 
         <!-- ── Binary Verdict Selection ──── -->
@@ -327,10 +251,10 @@
           <h3 class="modal-section__title">Expert Verdict</h3>
           <div id="verdict-toggle-group" style="display: flex; gap: var(--space-sm); margin-top: var(--space-sm);">
             <button type="button" class="btn btn--sm verdict-toggle" data-verdict="Verified Safe" style="flex: 1; border-radius: 50px; padding: var(--space-sm) var(--space-lg); font-weight: 500;">
-              <span style="margin-right:6px;">🟢</span> Verified Safe
+              Verified Safe
             </button>
             <button type="button" class="btn btn--sm verdict-toggle" data-verdict="Confirmed Threat" style="flex: 1; border-radius: 50px; padding: var(--space-sm) var(--space-lg); font-weight: 500;">
-              <span style="margin-right:6px;">🔴</span> Confirmed Threat
+              Confirmed Threat
             </button>
           </div>
           <!-- Hidden input to store selected verdict -->
@@ -349,7 +273,8 @@
               <option value="benign_content">Benign Content &amp; Metadata</option>
             </select>
           </div>
-          <textarea id="modal-safety-justification" rows="5" placeholder="Explain why this platform/message is safe..." style="width:100%; background: var(--clr-bg-input); color: var(--clr-text-primary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: var(--space-md); margin-top: var(--space-sm); line-height: 1.6;"></textarea>
+          <p class="text-muted">Provisional template: replace bracketed evidence with your verified findings before submitting.</p>
+          <textarea id="modal-safety-justification" class="expert-review-input" rows="5" placeholder="Explain why this platform/message is safe..."></textarea>
           <p id="safety-required-hint" style="font-size: var(--font-xs); color: var(--clr-accent); margin-top: var(--space-sm); display: none;">⚠️ Please enter a safety justification before submitting.</p>
         </div>
 
@@ -358,13 +283,16 @@
         <div id="override-warning-banner" class="modal-section" style="margin-bottom: var(--space-md); display: none;">
           <div style="background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.35); border-radius: var(--radius-md); padding: var(--space-md); display: flex; align-items: flex-start; gap: var(--space-sm);">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 2px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span style="font-size: var(--font-sm); color: #f59e0b; line-height: 1.5;"><strong>Override Warning:</strong> You are overriding a Critical AI alert. Please document the reason in your Expert Notes above.</span>
+            <span style="font-size: var(--font-sm); color: #f59e0b; line-height: 1.5;"><strong>Override Warning:</strong> You are overriding a Critical AI alert. Explain the evidence in Safety justification.</span>
           </div>
         </div>
 
-        <!-- ── Remediation Plan (Required for Scam) ──── -->
+        <!-- ── Recommended actions (Required for Scam) ──── -->
         <div id="remediation-plan-section" class="modal-section" style="margin-bottom: var(--space-md); display: none;">
-          <h3 class="modal-section__title">Remediation Plan <span style="color: var(--clr-accent);">*</span></h3>
+          <label class="modal-meta__label" for="modal-verdict-reason">Expert explanation *</label>
+          <textarea id="modal-verdict-reason" class="expert-review-input" aria-describedby="verdict-reason-help" rows="3" placeholder="Explain the specific evidence supporting the threat verdict. This explanation is shared with the reporter."></textarea>
+          <p id="verdict-reason-help" class="text-muted">Shared with the reporter and included in the case PDF.</p>
+          <h3 class="modal-section__title">Recommended actions <span style="color: var(--clr-accent);">*</span></h3>
           <div style="display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-xs);">
             <label for="remediation-templates" class="modal-meta__label" style="font-size: var(--font-xs);">Quick Templates</label>
             <select id="remediation-templates" class="dashboard-filter-select" style="max-width: 280px;">
@@ -374,27 +302,26 @@
               <option value="report_block">Report &amp; Block</option>
             </select>
           </div>
-          <textarea id="modal-remediation-plan" rows="6" placeholder="CRITICAL ALERT: Our security team has confirmed this is a scam.
-
-Action Required:
-1. Do NOT click any links, download attachments, or reply to the sender.
-2. Block the sender immediately.
-3. If you have already clicked a link or provided personal information, change your passwords immediately." style="width:100%; background: var(--clr-bg-input); color: var(--clr-text-primary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: var(--space-md); margin-top: var(--space-sm); line-height: 1.6;"></textarea>
-          <p id="remediation-required-hint" style="font-size: var(--font-xs); color: var(--clr-accent); margin-top: var(--space-sm); display: none;">⚠️ Please enter a remediation plan before submitting.</p>
+          <p class="text-muted">Provisional guidance: review and tailor these editable steps to the case.</p>
+          <textarea id="modal-remediation-plan" class="expert-review-input" rows="4" placeholder="Describe the steps the reporter should take."></textarea>
+          <p id="remediation-required-hint" style="font-size: var(--font-xs); color: var(--clr-accent); margin-top: var(--space-sm); display: none;">Please enter recommended actions before submitting.</p>
         </div>
 
+      </section></div>
       </div>
 
       <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; padding: var(--space-md) var(--space-lg);">
-        <button type="button" id="review-modal-cancel-btn" class="btn btn--ghost btn--sm">Cancel</button>
+        <button type="button" id="review-modal-cancel-btn" class="btn btn--ghost btn--sm">Close</button>
         <div style="display: flex; gap: var(--space-sm);">
           <button type="button" class="btn btn--primary btn--sm" id="claim-investigation-btn" style="display:none;">
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
-            Claim Investigation
+            Claim case
           </button>
+          <button type="button" id="expert-save-notes" class="btn btn--ghost btn--sm" hidden>Save investigation</button><span id="expert-save-status" role="status"></span>
+          <details id="expert-case-menu" hidden><summary class="btn btn--ghost btn--sm">More actions</summary><button type="button" class="btn btn--ghost btn--sm" id="expert-release-case" hidden>Release case</button></details>
           <button type="button" class="btn btn--primary btn--sm" id="submit-review-btn" disabled>
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-            Submit Review
+            Submit verdict
           </button>
         </div>
       </div>
@@ -402,12 +329,12 @@ Action Required:
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
+  <script src="/static/js/expert-assessment.js"></script>
   <script src="/static/js/expert-dashboard.js"></script>
 
   <style>
@@ -583,18 +510,23 @@ Action Required:
   document.addEventListener('click', function(e) {
     if (e.target && e.target.id === 'avatar-logout-btn') {
       e.stopPropagation();
-      firebase.auth().signOut().then(() => {
+      window.suriinSession.signOut().then(() => {
         window.location.href = '/';
       });
     }
   });
 
   // Populate avatar dropdown user info
-  firebase.auth().onAuthStateChanged((user) => {
+  window.suriinSession.observe((user) => {
     if (user) {
       const userInfoEl = document.getElementById('avatar-dropdown-user-info');
       if (userInfoEl) {
-        userInfoEl.innerHTML = `<strong>${user.email}</strong><br><small style="color: var(--clr-text-muted);">Expert Reviewer</small>`;
+        const emailLabel = document.createElement('strong');
+          emailLabel.textContent = user.email || '';
+          const roleLabel = document.createElement('small');
+          roleLabel.textContent = 'Expert';
+          roleLabel.style.color = 'var(--clr-text-muted)';
+          userInfoEl.replaceChildren(emailLabel, document.createElement('br'), roleLabel);
       }
       document.getElementById('user-email').textContent = user.email;
       // Set avatar
@@ -604,5 +536,10 @@ Action Required:
     }
   });
   </script>
+<dialog id="expert-release-dialog" class="expert-release-dialog" aria-labelledby="expert-release-title">
+<h2 id="expert-release-title">Release this case?</h2><p>The case returns to the unassigned queue. Saved investigation notes and assignment history are preserved. You will no longer be able to submit a verdict.</p>
+<p><strong>Unsaved form changes will be discarded.</strong></p>
+<form id="expert-release-form"><label for="expert-release-reason">Reason (required)</label><select id="expert-release-reason" required><option value="">Choose a reason</option><option>Outside my expertise</option><option>Unable to continue</option><option>Other</option></select><label for="expert-release-other">Additional explanation</label><textarea id="expert-release-other" maxlength="1000"></textarea><p id="expert-release-feedback" role="status"></p><div><button type="button" id="expert-release-cancel" class="btn btn--ghost">Keep case</button><button class="btn btn--primary" id="expert-release-confirm">Release case</button></div></form>
+</dialog><link rel="stylesheet" href="/static/css/admin-refinements.css">  <script src="/static/js/pdf-preview.js"></script>
 </body>
 </html>

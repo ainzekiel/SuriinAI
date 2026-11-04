@@ -1,16 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/suriin-ai-32.png">
+  <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Suriin AI — View your submitted scam detection reports.">
   <title>Suriin AI — My Reports</title>
   <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/user-reports.css">
   <script>
     if (sessionStorage.getItem('suriin_cached_uid')) {
       document.documentElement.classList.add('suriin-cached');
     }
   </script>
+  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body>
 
@@ -26,7 +30,7 @@
     <!-- ── Header ──────────────────────────────────────────────────────── -->
     <header class="dashboard-header">
       <div class="header-brand">
-        <div class="header-brand__icon" aria-hidden="true">🛡️</div>
+        <div class="header-brand__icon" aria-hidden="true"><img class="suriin-brand-mark" src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""></div>
         <span class="header-brand__name">Suriin AI</span>
         <span class="header-brand__role">User</span>
       </div>
@@ -150,11 +154,11 @@
             <div class="stat-card__value is-skeleton" id="stat-total">0</div>
           </div>
           <div class="stat-card stat-card--warning">
-            <div class="stat-card__label is-skeleton">Under Review</div>
-            <div class="stat-card__value is-skeleton" id="stat-under-review">0</div>
+            <div class="stat-card__label is-skeleton">Under Investigation</div>
+            <div class="stat-card__value is-skeleton" id="stat-under-investigation">0</div>
           </div>
           <div class="stat-card stat-card--critical">
-            <div class="stat-card__label is-skeleton">Confirmed Scams</div>
+            <div class="stat-card__label is-skeleton">Confirmed Threat</div>
             <div class="stat-card__value is-skeleton" id="stat-confirmed">0</div>
           </div>
           <div class="stat-card stat-card--safe">
@@ -178,7 +182,7 @@
 
           <!-- Filter bar: Active tab -->
           <div class="dashboard-filter-bar" id="user-filter-bar-active" style="padding:var(--space-sm) var(--space-md);">
-            <select id="filter-status" class="dashboard-filter-select">
+            <select id="filter-status" aria-label="Active report status" class="dashboard-filter-select">
               <option value="all">All Active</option>
               <option value="Pending">Pending</option>
               <option value="Investigating">Investigating</option>
@@ -187,26 +191,17 @@
 
           <!-- Filter bar: Resolved tab -->
           <div class="dashboard-filter-bar" id="user-filter-bar-resolved" style="display:none; padding:var(--space-sm) var(--space-md);">
-            <select id="filter-verdict" class="dashboard-filter-select">
+            <select id="filter-verdict" aria-label="Expert verdict" class="dashboard-filter-select">
               <option value="all">All Verdicts</option>
               <option value="safe">Verified Safe</option>
               <option value="threat">Confirmed Threat</option>
             </select>
           </div>
-          <div style="border-radius: 0 0 var(--radius-lg) var(--radius-lg);">
+          <div class="user-table-scroll">
             <table class="reports-table" id="reports-table" style="table-layout: fixed; width: 100%;">
-              <thead>
-                <tr>
-                  <th style="width: 15%; min-width: 100px;">Date</th>
-                  <th style="width: 15%; min-width: 120px;">Platform</th>
-                  <th style="width: 15%; min-width: 100px;">Risk Score</th>
-                  <th style="width: 15%; min-width: 130px;">Expert Verdict</th>
-                  <th style="width: 15%; min-width: 130px;">Status</th>
-                  <th style="width: 15%; min-width: 140px; padding-right:1.75rem;">AI Score</th>
-                </tr>
-              </thead>
+              <thead><tr><th>Report</th><th>Submitted</th><th>Platform</th><th>Overall risk</th><th>Status</th><th>Expert verdict</th></tr></thead>
               <tbody id="reports-tbody">
-                <!-- Skeleton rows shown until Firestore snapshot arrives -->
+                <!-- Skeleton rows shown until PostgreSQL snapshot arrives -->
                 <tr class="skeleton-row"><td colspan="6"><div class="skeleton-cell"></div></td></tr>
                 <tr class="skeleton-row"><td colspan="6"><div class="skeleton-cell"></div></td></tr>
                 <tr class="skeleton-row"><td colspan="6"><div class="skeleton-cell"></div></td></tr>
@@ -234,7 +229,7 @@
             <p class="empty-state__desc">
               You haven't submitted any scam reports yet. Install the
               <strong>Suriin AI Chrome Extension</strong> and browse normally —
-              it will automatically detect and submit suspicious content for analysis.
+              review a scan result and choose Report to Expert to submit it for review.
             </p>
             <a href="/help" class="btn btn--primary btn--sm" style="margin-top: var(--space-lg);">
               <span class="btn-text">Learn How to Get Started</span>
@@ -257,120 +252,21 @@
         <button class="modal-close" id="modal-close-btn" aria-label="Close modal">&times;</button>
       </div>
 
-      <!-- Compact info bar: Date / Status / Expert Verdict (values only) -->
-      <div style="display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-md); padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--clr-border); background: var(--clr-surface-alt, var(--clr-surface));">
-        <span style="font-size:var(--font-sm); color:var(--clr-text-muted);" id="modal-date">—</span>
-        <span id="modal-status">—</span>
-        <span id="modal-expert-verdict-header">—</span>
+      <div class="user-report-meta">
+        <div class="user-report-reference"><span id="modal-reference"></span><button type="button" id="modal-copy-reference" class="btn btn--ghost btn--sm">Copy reference</button></div>
+        <div class="user-report-state"><span id="modal-status"></span><strong id="modal-expert-verdict-header"></strong><span id="modal-date"></span></div>
       </div>
 
       <!-- Modal Body -->
-      <div class="modal-body">
-        <!-- Discovery Context -->
-        <div class="modal-section" id="modal-discovery-section">
-          <h3 class="modal-section__title">Discovery Context</h3>
-          <div class="modal-meta" style="gap: var(--space-lg);">
-            <div class="modal-meta__item">
-              <span class="modal-meta__label">Platform</span>
-              <span class="modal-meta__value" id="modal-discovery-platform">—</span>
-            </div>
-            <div class="modal-meta__item">
-              <span class="modal-meta__label">Source Identifier</span>
-              <span class="modal-meta__value" id="modal-source-identifier">—</span>
-            </div>
-          </div>
-          <div id="modal-user-context-container">
-            <span class="modal-meta__label" style="display:block; margin-bottom:var(--space-xs);">User Context</span>
-            <div class="modal-extracted-text" id="modal-user-context">
-              <p class="text-muted">No user context provided.</p>
-            </div>
-          </div>
-        </div>
-        <!-- Risk Score Breakdown -->
-        <div class="modal-section modal-section--ai">
-          <h3 class="modal-section__title">Risk Score Breakdown</h3>
-          <div class="risk-breakdown" id="modal-risk-breakdown">
-            <div class="risk-breakdown__score">
-              <div class="risk-breakdown__circle" id="modal-risk-circle">
-                <span class="risk-breakdown__number" id="modal-risk-number">0%</span>
-              </div>
-              <span class="risk-breakdown__level" id="modal-risk-level">Safe</span>
-            </div>
-            <div class="risk-breakdown__bar-wrapper">
-              <div class="risk-breakdown__bar">
-                <div class="risk-breakdown__bar-fill" id="modal-risk-bar-fill"></div>
-              </div>
-              <div class="risk-breakdown__legend">
-                <span class="risk-legend risk-legend--safe">0–39% Safe</span>
-                <span class="risk-legend risk-legend--warning">40–84% Warning</span>
-                <span class="risk-legend risk-legend--critical">85–100% Critical</span>
-              </div>
-            </div>
-          </div>
-        </div>
+      <div class="modal-body" id="user-report-content"></div>
 
-        <!-- AI Score -->
-        <div class="modal-section modal-section--ai" style="padding-top: var(--space-sm); padding-bottom: var(--space-sm);">
-          <div style="display:flex; align-items:center; gap: var(--space-md);">
-            <span style="font-size:var(--font-xs); color:var(--clr-text-muted); text-transform:uppercase; letter-spacing:0.5px; white-space:nowrap;">AI Score</span>
-            <span id="modal-ai-confidence" style="font-size:var(--font-sm); font-weight:600;">—</span>
-          </div>
-        </div>
-
-        <!-- Risk Factors -->
-        <div class="modal-section modal-section--ai">
-          <h3 class="modal-section__title">Risk Factors</h3>
-          <div class="modal-risk-factors" id="modal-risk-factors">
-            <p class="text-muted">No risk factors available.</p>
-          </div>
-        </div>
-
-        <!-- Extracted Text -->
-        <div class="modal-section">
-          <h3 class="modal-section__title">Extracted Scam Text</h3>
-          <div class="modal-extracted-text" id="modal-extracted-text">
-            <p class="text-muted">No extracted text available.</p>
-          </div>
-        </div>
-
-        <!-- Forensic Review (Dynamic) -->
-        <div class="modal-section modal-section--human" id="modal-expert-review-section" style="display:none; margin-top: var(--space-lg); border-top: 1px solid var(--clr-border); padding-top: var(--space-lg);">
-          <h3 class="modal-section__title">Forensic Review</h3>
-          <div class="modal-meta" style="margin-bottom: var(--space-md);">
-            <div class="modal-meta__item">
-              <span class="modal-meta__label">Expert Verdict</span>
-              <span class="modal-meta__value" id="modal-expert-verdict-badge">—</span>
-            </div>
-            <div class="modal-meta__item" id="modal-assigned-to-item" style="display:none;">
-              <span class="modal-meta__label">Assigned To</span>
-              <span class="modal-meta__value" id="modal-assigned-to">—</span>
-            </div>
-          </div>
-          <div id="modal-safe-alert" class="alert alert--success" style="display:none; margin-bottom: var(--space-md);">
-            Investigation Complete: This platform has been verified as safe by our forensic team.
-          </div>
-          <div id="modal-safety-justification-wrapper" style="display:none; margin-bottom: var(--space-md);">
-            <span class="modal-meta__label" style="display:block; margin-bottom:var(--space-xs);">Safety Justification</span>
-            <div class="modal-extracted-text" id="modal-safety-justification">
-              <p class="text-muted">No justification provided.</p>
-            </div>
-          </div>
-          <div>
-            <span id="modal-expert-notes-label" class="modal-meta__label" style="display:block; margin-bottom:var(--space-xs);">Reasoning &amp; Analysis</span>
-            <div class="modal-extracted-text" id="modal-expert-notes">
-              <p class="text-muted">No notes available.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Actionable Intelligence / Dismissal Rationale (Dynamic) -->
-        <div class="modal-section modal-section--human" id="modal-actionable-section" style="display:none;">
-          <h3 class="modal-section__title" id="modal-actionable-title">Actionable Intelligence</h3>
-          <div class="modal-extracted-text" id="modal-actionable-content">
-            <p class="text-muted">No recommendations available.</p>
-          </div>
-        </div>
-
+      <!-- Modal Footer with PDF Download -->
+      <div class="modal-footer" style="display: flex; justify-content: center; align-items: center; padding: var(--space-md) var(--space-lg); border-top: 1px solid var(--clr-border);">
+        <button type="button" id="modal-cancel-btn" class="btn btn--ghost btn--sm">Close</button>
+        <button type="button" id="modal-download-pdf" class="btn btn--primary btn--sm" style="display: none;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="btn-text">Download report PDF</span>
+        </button>
       </div>
     </div>
   </div>
@@ -382,14 +278,14 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
-  <!-- Firebase SDK -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+  <!-- Supabase SDK -->
+  <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+  <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
 
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
+  <script src="/static/js/user-report-view.js"></script>
   <script src="/static/js/dashboard.js"></script>
+  <script src="/static/js/pdf-preview.js"></script>
 </body>
 </html>

@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+const ids=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004'];
+test('release is owner-or-admin only, reasoned, atomic, audited and revokes stale verdict writes',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
+   create schema auth;grant usage on schema auth to anon,authenticated,service_role;
+   create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');
+   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+   create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+   create publication supabase_realtime;`);
+  await db.exec(await readFile(new URL('../schema.sql',import.meta.url),'utf8'));
+  // The upgrade must also be safe on an existing schema.
+  await db.exec(await readFile(new URL('../sql/case-oversight.sql',import.meta.url),'utf8'));
+  for(const [i,id] of ids.entries())await db.query('insert into auth.users(id,email) values($1,$2)',[id,`person${i}@example.com`]);
+  await db.query("update public.users set role='expert' where id in ($1,$2)",[ids[1],ids[2]]);
+  await db.query("update public.users set role='admin' where id=$1",[ids[3]]);
+  await db.query("insert into public.scam_reports(id,user_id,status,url,risk_score,created_at,data) values('case-1',$1,'Pending','https://example.test',.9,now(),'{\"privacy_version\":2,\"evidence_items\":[{\"text\":\"Pay a fee\"}]}')",[ids[0]]);
+  const as=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",[id,JSON.stringify({email:`person${ids.indexOf(id)}@example.com`})]);await db.exec('set role authenticated');};
+  const row=async()=> (await db.query("select * from public.scam_reports where id='case-1'")).rows[0];
+  const release=(owner,claim,reason='Expert unavailable')=>db.query("select public.release_case_assignment('case-1',$1,$2,$3)",[reason,owner,claim]);
+  const patch=data=>db.query("select public.suriin_patch_record('scam_reports','case-1',$1)",[JSON.stringify(data)]);
+  await as(ids[1]);await db.query("select public.claim_scam_report('case-1')");
+  const claimed=await row(),claim=claimed.data.claimedAt;
+  await db.query("select public.claim_scam_report('case-1')");assert.equal((await row()).data.claimedAt,claim);
+  await as(ids[2]);await assert.rejects(release(ids[1],claim),/assigned expert/);
+  await as(ids[2]);await assert.rejects(patch({status:'Resolved',expert_verdict:'Verified Safe'}),/access denied/);
+  await as(ids[3]);await assert.rejects(patch({expert_verdict:'Verified Safe'}),/access denied/);
+  await assert.rejects(release(ids[1],claim,'  '),/reason/);
+  await assert.rejects(release(ids[2],claim),/Assignment changed/);
+  assert.equal((await row()).assigned_to,ids[1]);
+  await as(ids[1]);await patch({expert_category:'Prize scam'});
+  await assert.rejects(patch({scan_snapshot:{version:1}}),/read-only/);
+  await as(ids[3]);
+  // Simulate audit failure; assignment must roll back with it.
+  await db.exec('reset role');await db.exec("create function private.fail_audit() returns trigger language plpgsql as $$begin if new.action='RELEASE_ASSIGNMENT' then raise exception 'audit failure'; end if; return new;end$$; create trigger fail_audit before insert on public.audit_logs for each row execute function private.fail_audit();");
+  await as(ids[3]);await assert.rejects(release(ids[1],claim),/audit failure/);assert.equal((await row()).assigned_to,ids[1]);
+  await db.exec('reset role;drop trigger fail_audit on public.audit_logs;');await as(ids[3]);
+  await release(ids[1],claim);
+  const released=await row();assert.equal(released.assigned_to,null);assert.equal(released.status,'Unassigned');assert.deepEqual(released.data.evidence_items,claimed.data.evidence_items);assert.ok(released.data.queue_entered_at);
+  const events=(await db.query("select * from public.audit_logs where action='RELEASE_ASSIGNMENT'")).rows;
+  assert.equal(events.length,1);assert.equal(events[0].actor_id,ids[3]);assert.equal(events[0].data.metadata.previous_owner,ids[1]);assert.equal(events[0].data.metadata.reason,'Expert unavailable');assert.ok(events[0].timestamp);
+  await assert.rejects(release(ids[1],claim),/already unassigned/);
+  await as(ids[1]);await assert.rejects(patch({status:'Resolved',expert_verdict:'Confirmed Threat'}),/access denied/);
+  await as(ids[2]);await db.query("select public.claim_scam_report('case-1')");
+  await as(ids[3]);await assert.rejects(release(ids[1],claim),/Assignment changed/);
+  await as(ids[1]);await assert.rejects(patch({expert_verdict:'Verified Safe'}),/access denied/);
+  await as(ids[2]);await assert.rejects(patch({evidence:'Changed evidence'}),/read-only/);
+  await patch({expert_notes:'Saved investigation notes'});
+  const ownClaim=(await row()).data.claimedAt;await release(ids[2],ownClaim,'Outside my expertise');
+  assert.equal((await row()).data.expert_notes,'Saved investigation notes');
+  await as(ids[3]);const ownRelease=(await db.query("select actor_role,data from public.audit_logs where action='RELEASE_ASSIGNMENT' and actor_id=$1",[ids[2]])).rows[0];assert.equal(ownRelease.actor_role,'expert');assert.equal(ownRelease.data.metadata.reason,'Outside my expertise');await as(ids[2]);
+  await assert.rejects(patch({status:'Resolved',expert_verdict:'Verified Safe'}),/access denied/);
+  await db.query("select public.claim_scam_report('case-1')");
+  const closedAt=new Date().toISOString();
+  await patch({status:'Resolved',expert_verdict:'Confirmed Threat',reviewedAt:closedAt,resolvedAt:closedAt,reviewedBy:ids[2],expert_category:'Prize scam',remediation_plan:'Do not pay; verify through an official contact.'});
+  const closed=await row();assert.equal(closed.status,'Resolved');assert.equal(closed.data.reviewedBy,ids[2]);assert.equal(closed.data.resolvedAt,closedAt);assert.equal(closed.data.expert_notes,'Saved investigation notes');assert.equal(closed.data.expert_category,'Prize scam');
+  await assert.rejects(patch({expert_notes:'Overwrite closed review'}),/closed/);
+  await assert.rejects(db.query("select public.claim_scam_report('case-1')"),/closed|claimed|resolved/i);
+  await as(ids[3]);await assert.rejects(release(ids[2],(await row()).data.claimedAt),/Closed cases/);
+  await assert.rejects(db.query("insert into public.audit_logs(id,actor_id,actor_email,actor_role,action,target_id,target_type,timestamp,details) values('forged',$1,'person3@example.com','admin','RELEASE_ASSIGNMENT','case-1','report',now(),'\"forged\"')",[ids[3]]),/policy/);
+  assert.equal((await db.query("select * from public.audit_logs where action='ASSIGNMENT_CLAIMED'")).rows.length,3);
+  assert.equal((await db.query("select * from public.audit_logs where action='CASE_STATUS_CHANGED'")).rows.length,1);
+ }finally{await db.close();}
+});
