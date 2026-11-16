@@ -41,11 +41,11 @@ async function loadAdminOverview(){
     overviewList('admin-attention',attention,'✓ Nothing needs attention.');
     const staffName=id=>{const u=(users||[]).find(u=>u.id===id);return u?.displayName||u?.name||'Staff';};
     const labels={CLAIM_REPORT:'Report claimed',ASSIGNMENT_CLAIMED:'Report claimed',RELEASE_ASSIGNMENT:'Case released',CASE_STATUS_CHANGED:'Case status updated',REVIEW_REPORT:'Verdict submitted',RESOLVE_REPORT:'Case resolved',ROLE_CHANGE:'Account role updated',SUSPEND_USER:'Expert account disabled',REACTIVATE_USER:'Expert account enabled',PROVISION_EXPERT:'Expert account created'};
-    const activity= auditResult.status==='fulfilled'?auditResult.value.docs.slice(0,5):null;
+    const activity= auditResult.status==='fulfilled'?window.CaseReview.auditEvents(auditResult.value.docs.map(doc=>({id:doc.id,...doc.data()}))).slice(0,5):null;
     const activityList=document.getElementById('admin-activity');activityList.replaceChildren();
-    if(activity)for(const doc of activity){const log=doc.data(),li=document.createElement('li'),title=document.createElement('strong'),meta=document.createElement('small'),link=document.createElement('a');
-      title.textContent=labels[log.action]||'Staff activity';meta.textContent=staffName(log.actorId)+' · '+new Date(log.timestamp).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-      const isCase=log.targetType==='report';link.textContent=isCase?'View case →':'View event →';link.href=isCase?'/admin-dashboard?case='+encodeURIComponent(log.targetId)+'#case-oversight':'/admin-audit-logs?event='+encodeURIComponent(doc.id);li.append(title,meta,link);activityList.append(li);
+    if(activity)for(const log of activity){const li=document.createElement('li'),title=document.createElement('strong'),meta=document.createElement('small'),link=document.createElement('a');
+      title.textContent=window.CaseReview?.auditLabel(log.action, log.metadata)||labels[log.action]||'Staff activity';meta.textContent=staffName(log.actorId)+' · '+new Date(log.timestamp).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+      const isCase=log.targetType==='report';link.textContent=isCase?'View case →':'View event →';link.href=isCase?'/admin-dashboard?case='+encodeURIComponent(log.targetId)+'#case-oversight':'/admin-audit-logs?event='+encodeURIComponent(log.id);li.append(title,meta,link);activityList.append(li);
     }
     if(!activity?.length)overviewList('admin-activity',[],activity?'No recorded activity yet.':'Activity unavailable. Refresh to try again.');
     const workload=document.getElementById('admin-workload');workload.replaceChildren();

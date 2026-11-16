@@ -1,5 +1,11 @@
 /* Manual conversation review: original records stay separate from model input. */
 (() => {
+  function normalizedTimestamp(value) {
+    if(!value)return null;
+    const n=typeof value==='number'||/^\d+$/.test(value)?Number(value):null;
+    const date=new Date(n===null?value:n<100000000000?n*1000:n);
+    return Number.isFinite(date.getTime())?date.toISOString():null;
+  }
   function anonymize(records, scanToken, localMap) {
     const redact = SuriinPrivacy.redactor(records);
     const participants = new Map();
@@ -13,7 +19,8 @@
       localMap.set(local_ref,r);
       return {message_id:`m${index+1}`, sender_id:r.direction === 'incoming' ? `participant_${participant}` : r.direction,
         message_number:number, participant_number:participant, order:index+1, direction:r.direction, deleted:!!r.deleted,
-        text:redact(r.text), local_ref};
+        text:redact(r.text), local_ref,
+        sent_at: normalizedTimestamp(r.sent_at), delivery_channel:'Chat message'};
     });
     return {messages, is_group:participants.size>1, redact};
   }

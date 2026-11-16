@@ -61,6 +61,7 @@ async function initAdminSettings(user, role) {
       .then((userDoc) => {
         if (userDoc.exists) {
           const data = userDoc.data();
+          for (const key of ['gender', 'address']) document.getElementById('settings-' + key).value = data[key] ?? user.user_metadata?.[key] ?? '';
           if (createdEl && data.createdAt) createdEl.textContent = formatSettingsDate(data.createdAt);
           if (lastLoginEl && data.lastLogin) lastLoginEl.textContent = formatSettingsDate(data.lastLogin);
           const fnEl = document.getElementById('settings-first-name');
@@ -260,6 +261,8 @@ function setupUpdateProfileForm(user, db) {
 
     const firstName = (document.getElementById('settings-first-name')?.value || '').trim();
     const lastName  = (document.getElementById('settings-last-name')?.value  || '').trim();
+    const gender = document.getElementById('settings-gender').value;
+    const address = document.getElementById('settings-address').value.trim();
     const phone     = (document.getElementById('settings-phone')?.value       || '').trim();
     const newName   = (document.getElementById('settings-display-name')?.value || '').trim();
     const btn = document.getElementById('update-profile-btn');
@@ -274,7 +277,7 @@ function setupUpdateProfileForm(user, db) {
 
     try {
       if (!db) throw new Error('Account service unavailable. Please refresh and retry.');
-      await db.table('users').record(user.id).update({ displayName: newName, firstName, lastName, phone });
+      await db.table('users').record(user.id).update({ displayName: newName, firstName, lastName, phone, gender, address });
       await window.suriinSession.updateProfile({ displayName: newName });
 
       const avatarEl = document.getElementById('user-avatar');
@@ -382,8 +385,8 @@ function setupThemeToggle() {
 async function setupSystemConfig(db, adminUid) {
   if (!db || window.__platformSettingsBound) return;
   window.__platformSettingsBound = true;
-  const fields = {maintenanceMode:'maintenance-toggle',acceptNewRegistrations:'registration-toggle',aiConfidenceThreshold:'ai-threshold-slider',autoThreatTelemetry:'telemetry-toggle'};
-  const defaults = {maintenanceMode:false,acceptNewRegistrations:true,aiConfidenceThreshold:75,autoThreatTelemetry:true};
+  const fields = {maintenanceMode:'maintenance-toggle',acceptNewRegistrations:'registration-toggle',aiConfidenceThreshold:'ai-threshold-slider'};
+  const defaults = {maintenanceMode:false,acceptNewRegistrations:true,aiConfidenceThreshold:75};
   const ref = db.table('system_config').record('global_settings');
   let saved = {...defaults};
   let exists = false;

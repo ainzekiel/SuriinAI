@@ -209,6 +209,7 @@ def collect(source, whitelist_urls, blacklist_urls, max_pages=20, writer=None):
     queue += [(url, 'blacklist', None) for url in blacklist_urls]
     result = {'source': source, 'whitelist': 0, 'blacklist': 0, 'pages': 0, 'errors': [], 'warnings': []}
     seen, identities = set(), set()
+    parents = {}
     last_table = 'whitelist'
     try:
         while queue and result['pages'] < max_pages:
@@ -221,6 +222,7 @@ def collect(source, whitelist_urls, blacklist_urls, max_pages=20, writer=None):
                 continue
             seen.add((url, table)); result['pages'] += 1
             try:
+                requested_url = url
                 body, content_type, url = fetch(session, url, source)
                 if 'pdf' in content_type or body.startswith(b'%PDF'):
                     records = parse_pdf(body, url, source, table, category)
@@ -243,10 +245,13 @@ def collect(source, whitelist_urls, blacklist_urls, max_pages=20, writer=None):
                         is_next = 'next' in (link.get('rel') or []) or label.strip().lower() in ('next', 'next page', '»')
                         if official_url(target, source) and (is_document or is_advisory or is_registry or is_next):
                             if len(queue) < max_pages * 5:
+                                parents.setdefault(target, url)
                                 queue.append((target, table, category))
                 if not records:
                     result['warnings'].append({'url': url, 'message': 'No structured entity records found; page may require JavaScript, verification, or a newer parser.'})
                 for record in records:
+                    record.setdefault('data', {})['scraped_from_url'] = url
+                    record['data'].setdefault('index_url', parents.get(requested_url, url))
                     key = (table, record.get('domain') or record['entity_name'].casefold())
                     if key not in identities:
                         writer(table, record); identities.add(key); result[table] += 1

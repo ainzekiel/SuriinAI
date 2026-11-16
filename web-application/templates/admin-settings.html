@@ -171,7 +171,9 @@
 <button class="btn btn--ghost btn--sm" id="remove-profile-pic-btn" style="display:none;" type="button">Remove</button>
 </div>
 </div>
-</div><form autocomplete="off" id="update-profile-form">
+</div><form autocomplete="off" id="update-profile-form"><div class="form-group"><label for="settings-gender">Gender</label><select id="settings-gender" class="form-input"><option value="">Select gender</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer to self-describe</option><option>Prefer not to say</option></select></div>
+<div class="form-group"><label for="settings-address">Address</label><textarea id="settings-address" class="form-input" autocomplete="street-address" maxlength="500" rows="2"></textarea></div>
+
 <div class="settings-name-row">
 <div class="form-group" style="margin-bottom:0;">
 <label for="settings-first-name">First Name</label>
@@ -183,7 +185,7 @@
 </div>
 </div>
 <div class="form-group" style="margin-bottom:var(--space-md);">
-<label for="settings-phone">Phone Number <span style="font-size:11px;color:var(--clr-text-muted);">(optional)</span></label>
+<label for="settings-phone">Contact Number</label>
 <input class="form-input" id="settings-phone" inputmode="numeric" maxlength="20" oninput="this.value=this.value.replace(/[^+0-9\s\-()]/g,'')" pattern="[+0-9\s\-()]*" placeholder="+63 900 000 0000" type="tel"/>
 </div>
 <div class="form-group" style="margin-bottom:var(--space-md);">
@@ -196,19 +198,19 @@
 <div class="account-info"><h3>Account information</h3>
 <div class="account-info__item">
 <span class="account-info__label">Email Address</span>
-<span class="account-info__value" id="settings-email">Loading...</span>
+<output class="account-info__value form-input" id="settings-email" aria-readonly="true">Loading...</output>
 </div>
 <div class="account-info__item">
 <span class="account-info__label">Account Role</span>
-<span class="account-info__value" id="settings-role">Administrator</span>
+<output class="account-info__value form-input" id="settings-role" aria-readonly="true">Administrator</output>
 </div>
 <div class="account-info__item">
 <span class="account-info__label">Member Since</span>
-<span class="account-info__value" id="settings-created">Loading...</span>
+<output class="account-info__value form-input" id="settings-created" aria-readonly="true">Loading...</output>
 </div>
 <div class="account-info__item">
 <span class="account-info__label">Last Login</span>
-<span class="account-info__value" id="settings-last-login">Loading...</span>
+<output class="account-info__value form-input" id="settings-last-login" aria-readonly="true">Loading...</output>
 </div>
 </div><div class="settings-form-actions"><button class="btn btn--primary btn--sm" id="update-profile-btn" type="submit">
 <span class="spinner"></span>
@@ -310,29 +312,6 @@
 <p style="font-size: var(--font-xs); color: var(--clr-text-muted);">
                 Last updated: <span id="system-config-updated">—</span>
 </p>
-</div>
-</div><div class="content-card">
-<div class="content-card__header">
-<div class="content-card__icon">
-<svg fill="none" height="22" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="22" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>
-</div>
-<h2 class="content-card__title">Intelligence &amp; Privacy Settings</h2>
-</div>
-<p style="font-size: var(--font-sm); color: var(--clr-text-secondary); margin-bottom: var(--space-lg);">
-              Configure automated collection of reviewed evidence for future model training.
-            </p>
-<!-- Automated Threat Telemetry -->
-<div class="toggle-group" style="margin-bottom: var(--space-lg);">
-<div>
-<span style="font-weight: 600;">Automated Threat Telemetry</span>
-<p style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-top: 4px;">
-                  When enabled, expert-verified reports (Threats/Safe) are automatically anonymized and saved to the training corpus for future AI fine-tuning.
-                </p>
-</div>
-<label aria-label="telemetry" class="toggle-switch" id="telemetry-toggle-wrapper">
-<input checked="" data-pref="autoThreatTelemetry" id="telemetry-toggle" type="checkbox"/>
-<div class="toggle-switch__slider"></div>
-</label>
 </div>
 </div></section></div><!-- /.settings-content-wrap -->
 </main>

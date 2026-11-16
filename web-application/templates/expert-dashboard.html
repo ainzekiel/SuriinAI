@@ -146,15 +146,19 @@
 
           <div class="triage-tabs" style="display: flex; gap: var(--space-sm); margin-bottom: var(--space-md); border-bottom: 1px solid var(--clr-border);">
             <button class="tab-btn active" id="tab-all-reports" style="background: none; border: none; border-bottom: 2px solid var(--clr-accent); color: var(--clr-accent); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">All cases</button>
-            <button class="tab-btn" id="tab-my-investigations" style="background: none; border: none; border-bottom: 2px solid transparent; color: var(--clr-text-secondary); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">My cases</button><button type="button" id="tab-open-cases" class="tab-btn">Open cases</button>
+            <button class="tab-btn" id="tab-my-investigations" style="background: none; border: none; border-bottom: 2px solid transparent; color: var(--clr-text-secondary); padding: var(--space-sm) var(--space-md); font-size: var(--font-sm); font-weight: 500; cursor: pointer;">My cases</button><button type="button" id="tab-open-cases" class="tab-btn">Unclaimed cases</button><button type="button" id="my-requests" class="tab-btn" aria-pressed="false">My requests</button>
           </div>
 
-          <div class="filter-bar">
+          <div id="request-panel" hidden class="expert-table-scroll">
+            <table class="reports-table"><thead><tr><th>Case reference</th><th>Request type</th><th>Submitted</th><th>Status</th></tr></thead><tbody id="my-request-rows"></tbody></table>
+            <p id="my-request-state" role="status"></p>
+          </div>
+          <div id="triage-panel"><div class="filter-bar">
             <span style="font-size: var(--font-xs); color: var(--clr-text-muted);">Sort</span>
             <select id="sort-risk" class="status-select" aria-label="Sort by risk score">
-              <option value="risk-desc" selected>Risk Score: Highest First</option>
+              <option value="risk-desc">Risk Score: Highest First</option>
               <option value="risk-asc">Risk Score: Lowest First</option>
-              <option value="newest">Newest First</option>
+              <option value="newest" selected>Newest First</option>
               <option value="oldest">Oldest First</option>
             </select>
 
@@ -165,14 +169,14 @@
 
             <span id="status-filter-label" style="font-size: var(--font-xs); color: var(--clr-text-muted); margin-left: var(--space-md);">Status</span>
             <select id="filter-status" class="status-select" aria-label="Filter by status">
-              <option value="all">All Status</option>
+              <option value="all">All statuses</option>
               <option value="Unassigned">Unassigned</option>
               <option value="Under Investigation">Under Investigation</option>
             </select>
           </div>
 
           <div class="expert-table-scroll" role="region" aria-label="Case table" tabindex="0">
-            <table class="reports-table" id="triage-table" style="table-layout: fixed; width: 100%;">
+            <table class="reports-table" id="triage-table" style="table-layout: auto; width: 100%;">
               <thead><tr><th>Case</th><th>Received</th><th>Platform</th><th>Overall risk</th><th>Suspected category</th><th>Assigned to</th><th>Status</th></tr></thead>
               <tbody id="triage-tbody">
                 <tr class="skeleton-row"><td colspan="7"><div class="skeleton-cell"></div></td></tr>
@@ -199,7 +203,7 @@
             <div class="empty-state__title">No active cases</div>
             <p class="empty-state__desc">Pending and investigating reports will appear here.</p>
           </div>
-        </section>
+        </div></section>
 
 
       </main>
@@ -256,7 +260,9 @@
             <button type="button" class="btn btn--sm verdict-toggle" data-verdict="Confirmed Threat" style="flex: 1; border-radius: 50px; padding: var(--space-sm) var(--space-lg); font-weight: 500;">
               Confirmed Threat
             </button>
+            <button type="button" class="btn btn--sm verdict-toggle" data-verdict="Dismissed">Dismissed</button>
           </div>
+          <div class="case-review-actions" id="case-review-actions"></div>
           <!-- Hidden input to store selected verdict -->
           <input type="hidden" id="modal-status" value="">
         </div>
@@ -273,7 +279,7 @@
               <option value="benign_content">Benign Content &amp; Metadata</option>
             </select>
           </div>
-          <p class="text-muted">Provisional template: replace bracketed evidence with your verified findings before submitting.</p>
+          <p class="verdict-template-help">Replace the bracketed text with the evidence you verified.</p>
           <textarea id="modal-safety-justification" class="expert-review-input" rows="5" placeholder="Explain why this platform/message is safe..."></textarea>
           <p id="safety-required-hint" style="font-size: var(--font-xs); color: var(--clr-accent); margin-top: var(--space-sm); display: none;">⚠️ Please enter a safety justification before submitting.</p>
         </div>
@@ -289,7 +295,7 @@
 
         <!-- ── Recommended actions (Required for Scam) ──── -->
         <div id="remediation-plan-section" class="modal-section" style="margin-bottom: var(--space-md); display: none;">
-          <label class="modal-meta__label" for="modal-verdict-reason">Expert explanation *</label>
+          <label class="modal-meta__label" for="modal-verdict-reason">Evidence supporting the threat *</label>
           <textarea id="modal-verdict-reason" class="expert-review-input" aria-describedby="verdict-reason-help" rows="3" placeholder="Explain the specific evidence supporting the threat verdict. This explanation is shared with the reporter."></textarea>
           <p id="verdict-reason-help" class="text-muted">Shared with the reporter and included in the case PDF.</p>
           <h3 class="modal-section__title">Recommended actions <span style="color: var(--clr-accent);">*</span></h3>
@@ -302,7 +308,7 @@
               <option value="report_block">Report &amp; Block</option>
             </select>
           </div>
-          <p class="text-muted">Provisional guidance: review and tailor these editable steps to the case.</p>
+          <p class="verdict-template-help">Edit the suggested steps so the reporter knows what to do in this case.</p>
           <textarea id="modal-remediation-plan" class="expert-review-input" rows="4" placeholder="Describe the steps the reporter should take."></textarea>
           <p id="remediation-required-hint" style="font-size: var(--font-xs); color: var(--clr-accent); margin-top: var(--space-sm); display: none;">Please enter recommended actions before submitting.</p>
         </div>
@@ -318,7 +324,7 @@
             Claim case
           </button>
           <button type="button" id="expert-save-notes" class="btn btn--ghost btn--sm" hidden>Save investigation</button><span id="expert-save-status" role="status"></span>
-          <details id="expert-case-menu" hidden><summary class="btn btn--ghost btn--sm">More actions</summary><button type="button" class="btn btn--ghost btn--sm" id="expert-release-case" hidden>Release case</button></details>
+          <button type="button" class="btn btn--ghost btn--sm" id="expert-release-case" hidden>Request release</button>
           <button type="button" class="btn btn--primary btn--sm" id="submit-review-btn" disabled>
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
             Submit verdict
@@ -332,6 +338,7 @@
   <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
   <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
+  <script src="/static/js/case-review.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
   <script src="/static/js/expert-assessment.js"></script>
@@ -536,10 +543,15 @@
     }
   });
   </script>
+<dialog class="expert-release-dialog" id="my-request-dialog" aria-labelledby="my-request-title">
+  <h2 id="my-request-title">Request details</h2>
+  <div id="my-request-list" aria-live="polite"></div>
+  <form method="dialog" class="workflow-buttons"><button class="btn btn--ghost btn--sm">Close</button></form>
+</dialog>
 <dialog id="expert-release-dialog" class="expert-release-dialog" aria-labelledby="expert-release-title">
-<h2 id="expert-release-title">Release this case?</h2><p>The case returns to the unassigned queue. Saved investigation notes and assignment history are preserved. You will no longer be able to submit a verdict.</p>
+<h2 id="expert-release-title">Request assignment release</h2><p>Explain why you need to release this assignment. It stays assigned to you until a supervisor approves.</p>
 <p><strong>Unsaved form changes will be discarded.</strong></p>
-<form id="expert-release-form"><label for="expert-release-reason">Reason (required)</label><select id="expert-release-reason" required><option value="">Choose a reason</option><option>Outside my expertise</option><option>Unable to continue</option><option>Other</option></select><label for="expert-release-other">Additional explanation</label><textarea id="expert-release-other" maxlength="1000"></textarea><p id="expert-release-feedback" role="status"></p><div><button type="button" id="expert-release-cancel" class="btn btn--ghost">Keep case</button><button class="btn btn--primary" id="expert-release-confirm">Release case</button></div></form>
+<form id="expert-release-form"><label for="expert-release-reason">Quick template (optional)</label><select id="expert-release-reason"><option value="">Write your own explanation</option><option>Outside my expertise</option><option>Unable to continue</option></select><label for="expert-release-other">Release explanation (required)</label><textarea id="expert-release-other" maxlength="1000" aria-describedby="expert-release-feedback"></textarea><p id="expert-release-feedback" class="workflow-feedback" role="status"></p><div class="workflow-buttons"><button type="button" id="expert-release-cancel" class="btn btn--ghost">Keep case</button><button class="btn btn--primary" id="expert-release-confirm">Request release</button></div></form>
 </dialog><link rel="stylesheet" href="/static/css/admin-refinements.css">  <script src="/static/js/pdf-preview.js"></script>
 </body>
 </html>

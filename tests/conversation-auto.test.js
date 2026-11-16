@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 function harness(withOverlay = false) {
+  const feedback = [];
   const pending = [], sent = [], timers = new Map(); let serial = 0, callback, disconnected = false;
   const node = () => ({ isConnected: true, querySelector: () => null, children: [], append(n) { this.children.push(n); } });
   const a = { closest: () => ({ getAttribute: () => 'a' }), querySelector: () => null };
@@ -16,7 +17,7 @@ function harness(withOverlay = false) {
     document: { body: {}, querySelectorAll: () => [], createElement: () => ({ dataset: {}, style: {}, append() {} }) },
     getActiveChatThreads: () => state.roots,
     SuriinMessageCollector: { collect: root => state.records.get(root) },
-    chrome: { runtime: { sendMessage: ({ snapshot }) => { sent.push(snapshot); return new Promise(resolve => pending.push((extra = {}) => resolve({ ...snapshot, success: true, risk_level: 'HIGH', display_status: 'warning', final_risk_score: 75, ...extra }))); } } }
+    chrome: { storage: {local: {set: async value => feedback.push(value)}}, runtime: { sendMessage: ({ snapshot }) => { sent.push(snapshot); return new Promise(resolve => pending.push((extra = {}) => resolve({ ...snapshot, success: true, risk_level: 'HIGH', display_status: 'warning', final_risk_score: 75, ...extra }))); } } }
   });
   const overlays = [];
   if (withOverlay) {
@@ -25,7 +26,7 @@ function harness(withOverlay = false) {
   }
   for (const name of ['conversation-buffer', 'conversation-privacy', 'conversation-review', 'conversation-auto']) vm.runInContext(fs.readFileSync(new URL(`../chrome-extension/${name}.js`, import.meta.url), 'utf8'), context);
   const message = (id, order, text = 'Hi') => ({ message_id: id, sender_id: 'alice', direction: 'incoming', text, order, node: node() });
-  return { state, a, b, message, sent, pending, timers, overlays, api: context.SuriinAutoConversation,
+  return { feedback, state, a, b, message, sent, pending, timers, overlays, api: context.SuriinAutoConversation,
     mutate: () => callback([{ target: {}, type: 'characterData' }]), disconnected: () => disconnected };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 15));
@@ -93,4 +94,22 @@ test('auto requests are anonymous and only explicit supporting IDs enter the inl
   h.pending.shift()({display_status:'safe',risk_level:'SAFE',final_risk_score:0}); await settle();
   assert.equal(h.overlays.some(r=>r.node===thanks.node),false);
   h.api.stop();
+});
+
+test('failed auto scan produces actionable popup feedback without a page diagnostic', async()=>{
+ const h=harness(true);h.state.records.set(h.a,[h.message('failed',1)]);h.api.start();h.pending.shift()({success:false});await settle();
+ assert.match(h.feedback.at(-1).suriin_auto_scan_error.message,/restart Auto Scan/);
+ assert.equal(h.overlays.length,0);h.api.stop();assert.equal(h.feedback.at(-1).suriin_auto_scan_error,null);
+});
+
+
+test('transient scan failure retries once and then renders the received OTP warning',async()=>{
+ const h=harness(true);h.state.records.set(h.a,[h.message('otp',1,'Kailangan ko ang OTP ng bank account mo.')]);h.api.start();
+ h.pending.shift()({success:false,error:'Temporary failure'});await settle();assert.equal(h.sent.length,2);
+ h.pending.shift()({risk_level:'CRITICAL',final_risk_score:100,display_status:'critical'});await settle();
+ assert.equal(h.overlays.length,1);assert.equal(h.overlays[0].result.final_risk_score,100);h.api.stop();
+});
+test('outgoing text is not auto-scanned and the reason is exposed to the popup',()=>{
+ const h=harness(true);const own=h.message('own',1);own.direction='outgoing';own.sender_id='self';h.state.records.set(h.a,[own]);h.api.start();
+ assert.equal(h.sent.length,0);assert.match(h.feedback.at(-1).suriin_auto_scan_error.message,/outgoing/);h.api.stop();
 });

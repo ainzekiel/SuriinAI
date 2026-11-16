@@ -122,3 +122,26 @@ html[data-theme="light"] #review-modal select option {color-scheme:light;}
 .original-risk-badge.badge--warning { color: var(--clr-warning); background: var(--clr-warning-bg); }
 .original-risk-badge.badge--critical { color: var(--clr-critical); background: var(--clr-critical-bg); }
 .original-risk-badge.badge--info { color: var(--clr-text-secondary); background: var(--clr-bg-input); border-color: var(--clr-border); }
+
+#triage-table { table-layout:auto!important; }
+#triage-table th, #triage-table td { padding:12px 16px; }
+#triage-table td:nth-child(4) .badge { width:max-content; max-width:none; height:auto; padding:4px 9px; }
+
+#review-modal .verdict-template-help,#review-modal .case-review-actions section > .verdict-template-help {font-size:var(--font-xs);line-height:1.6;}
+html[data-theme="light"] #review-modal .text-muted,html[data-theme="light"] #review-modal .verdict-template-help,html[data-theme="light"] #review-modal .modal-meta__label {color:var(--clr-text-secondary)!important;opacity:1;}
+html[data-theme="light"] #review-modal #override-warning-banner span {color:var(--clr-warning)!important;}
+#my-request-dialog {margin:auto;inset:0;}
+#my-request-list section {padding:10px 0;border-bottom:1px solid var(--clr-border);overflow-wrap:anywhere;}
+
+html[data-theme="light"] #review-modal .verdict-toggle.active[data-verdict="Verified Safe"] {color:var(--clr-safe);}
+html[data-theme="light"] #review-modal .verdict-toggle.active[data-verdict="Confirmed Threat"] {color:var(--clr-critical);}
+html[data-theme="light"] #review-modal select,html[data-theme="light"] #review-modal option {color-scheme:light;}
+
+#my-requests {background:none;border:0;border-bottom:2px solid transparent;color:var(--clr-text-secondary);padding:var(--space-sm) var(--space-md);font:inherit;font-size:var(--font-sm);cursor:pointer;}
+#my-requests[aria-pressed="true"] {color:var(--clr-accent);border-bottom-color:var(--clr-accent);}
+#request-panel[hidden],#triage-panel[hidden] {display:none;}
+#my-request-rows tr {cursor:pointer;}
+#my-request-state:empty {display:none;}
+
+#my-request-state:not(:empty) {text-align:center;padding:32px 24px;margin:0;color:var(--clr-text-secondary);}
+.case-request-status {padding:12px 16px;margin:12px 0;border:1px solid var(--clr-border);border-radius:8px;background:var(--clr-bg-secondary);}

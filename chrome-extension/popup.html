@@ -302,7 +302,7 @@
           </div>
           <div>
             <div class="radio-card-title">Automatic Monitoring <span class="badge badge-warning">Opt-in</span></div>
-            <div class="radio-card-desc">Incoming sent messages are scan targets. Recent messages from both sides may supply context when context analysis is enabled.</div>
+            <div class="radio-card-desc">Checks incoming messages for scam warning signs as you chat. When enabled, context analysis also uses recent messages from both sides.</div>
           </div>
         </div>
         <div class="radio-custom"></div>
@@ -475,9 +475,10 @@
     </div>
 
     <!-- Suspect Handle / Name -->
-    <div class="form-group" style="display: none !important;">
-      <label class="form-label" for="report-suspect-handle">Suspect Handle / Name <span class="form-optional">(optional)</span></label>
-      <input type="text" id="report-suspect-handle" class="form-input" placeholder="e.g., @scammer_name or Phone Number" />
+    <div class="form-group">
+      <label class="form-label" for="report-suspect-handle">Sender’s name or @handle <span class="form-optional">(optional)</span></label>
+      <input type="text" id="report-suspect-handle" class="form-input" maxlength="100" autocomplete="off" placeholder="Anonymous">
+      <small>Only enter the displayed sender account if it helps explain this report. The name is shared with case reviewers and included in the case PDF.</small>
     </div>
 
     <!-- Optional user context -->
@@ -548,9 +549,10 @@
     </div>
 
     <!-- Suspect Handle / Name -->
-    <div class="form-group" style="display: none !important;">
-      <label class="form-label" for="review-suspect-handle">Suspect Handle / Name <span class="form-optional">(optional)</span></label>
-      <input type="text" id="review-suspect-handle" class="form-input" placeholder="e.g., @scammer_name or Phone Number" />
+    <div class="form-group">
+      <label class="form-label" for="review-suspect-handle">Sender’s name or @handle <span class="form-optional">(optional)</span></label>
+      <input type="text" id="review-suspect-handle" class="form-input" maxlength="100" autocomplete="off" placeholder="Anonymous">
+      <small>Only enter the displayed sender account if it helps explain this report. The name is shared with case reviewers and included in the case PDF.</small>
     </div>
 
     <!-- User reasoning (prominent) -->
@@ -1006,9 +1008,7 @@
       </div>
       <h2 class="modal-title">Enable Auto-Scan?</h2>
       <p class="modal-body">
-        Suriin AI will securely scan URLs and text in the background to warn you of threats instantly.
-        This data is processed temporarily and is <strong>NEVER</strong> saved to our database unless
-        you manually report it.
+        When enabled, Suriin AI sends supported page text and links to its scanning service to check for scam warning signs. In supported chats, incoming messages are checked; context analysis can include recent messages from both sides. Results may be cached locally. Reports are saved for expert review only when you choose to submit them. You can turn monitoring off at any time.
       </p>
       <div class="modal-actions">
         <button id="btn-consent-agree" class="btn btn-primary btn-full">
@@ -1020,7 +1020,7 @@
         </button>
       </div>
       <p class="modal-footer">
-        This consent is required under the <a href="http://127.0.0.1:5000/privacy" target="_blank">Data Privacy Act</a>. You can disable Auto-Scan anytime.
+        Read the <a href="http://127.0.0.1:5000/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> before enabling monitoring.
       </p>
     </div>
   </div>

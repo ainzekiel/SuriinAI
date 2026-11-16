@@ -3,19 +3,20 @@
  'use strict';
  const reference=id=>'#'+String(id||'').slice(-6).toUpperCase();
  const closed=r=>['resolved','reviewed','dismissed','confirmed'].includes(String(r.status).toLowerCase());
- const verdict=r=>String(r.expert_verdict||r.expertVerdict||'').trim().toLowerCase();
+ const verdict=r=>String(r.status).toLowerCase()==='dismissed'?'dismissed':String(r.expert_verdict||r.expertVerdict||'').trim().toLowerCase();
  const safe=r=>['safe','verified safe','benign','false positive'].includes(verdict(r));
  function outcome(r){
   if(!closed(r))return ['under investigation','investigating','under review'].includes(String(r.status).toLowerCase())?'Review in progress':'Awaiting review';
+  if(String(r.status).toLowerCase()==='dismissed')return 'Dismissed';
   if(safe(r))return 'Verified safe';
   if(['confirmed threat','confirmed scam','scam','critical','malicious'].includes(verdict(r)))return 'Confirmed threat';
-  return r.status==='Dismissed'?'Report dismissed':'Review completed';
+  return 'Review completed';
  }
  function matches(r,tab,status='all',result='all'){
   const state=String(r.status||'unassigned').trim().toLowerCase();
-  if(tab==='resolved')return closed(r)&&(result==='all'||(result==='safe'?safe(r):['confirmed threat','confirmed scam','scam','critical','malicious'].includes(verdict(r))));
+  if(tab==='resolved')return closed(r)&&(result==='all'||(result==='dismissed'?state==='dismissed':result==='safe'?safe(r):['confirmed threat','confirmed scam','scam','critical','malicious'].includes(verdict(r))));
   if(closed(r))return false;
-  if(status==='all')return true;
+  if(status==='all')return ['unassigned','pending','under investigation','investigating','under review','reviewing'].includes(state);
   return status==='Pending'?['pending','unassigned'].includes(state):['under investigation','investigating','under review'].includes(state);
  }
  function risk(r){
@@ -105,19 +106,23 @@
   const useful=sentences.filter(part=>!/^\s*(NLP model score:|Category prediction:)/i.test(part)).join('').trim();
   return useful||text;
  }
- function render(r){
-  const host=document.getElementById('user-report-content');if(!host)return;host.replaceChildren();
+ function render(r,host=document.getElementById('user-report-content')){
+  if(!host)return;host.replaceChildren();
   const isClosed=closed(r),result=outcome(r);
-  const progress=node('p',isClosed?(safe(r)?'An expert marked your report as verified safe. Read the explanation below.':result==='Confirmed threat'?'An expert confirmed a threat. Review the explanation and recommended actions below.':result==='Report dismissed'?'Your report was dismissed. Read the closure explanation below.':'The expert review is complete. Read the explanation below.'):
+  const progress=node('p',isClosed?(safe(r)?'An expert marked your report as verified safe. Read the explanation below.':result==='Confirmed threat'?'An expert confirmed a threat. Review the explanation and recommended actions below.':result==='Dismissed'?'Your report was dismissed. Read the closure explanation below.':'The expert review is complete. Read the explanation below.'):
    result==='Review in progress'?'An expert is reviewing your report. You’ll be notified when the review is complete.':'Your report is awaiting expert review. You’ll be notified when the review is complete.');
+  window.CaseReview?.summary(host,r);
   progress.className='user-report-progress';host.append(progress);
   if(r.is_demo)host.append(node('p','Demo report · Fictional messages and simulated findings for testing.'));
   if(isClosed){
-   const explanation=section(host,result==='Report dismissed'?'Closure explanation':'Expert explanation');
+   const explanation=section(host,result==='Dismissed'?'Closure explanation':'Expert explanation');
    const reason=safe(r)?r.safety_justification||r.safetyJustification||r.verdict_reason:r.verdict_reason;
    explanationText(explanation,reason,'No expert explanation was recorded.');
-   const actions=section(host,'Recommended actions');
-   actions.append(node('p',!safe(r)&&(r.remediation_plan||r.remediationPlan)||'No additional actions were recorded.'));
+   if(r.closure_category)explanation.append(node('p','Closure category: '+r.closure_category));
+   if(result!=='Dismissed'){
+    const actions=section(host,'Recommended actions');
+    actions.append(node('p',!safe(r)&&(r.remediation_plan||r.remediationPlan)||'No additional actions were recorded.'));
+   }
   }
   const s=r.scan_snapshot?.version===1?r.scan_snapshot:null;
   const assessment=()=>{
@@ -142,5 +147,5 @@
   if(isClosed)assessment();
   checks(host,s);
  }
- window.UserReportView={reference,risk,platform,outcome,render,checks,matches,closed,verdictClass};
+ window.UserReportView={reference,risk,platform,outcome,render,message,checks,matches,closed,verdictClass};
 })();

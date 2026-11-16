@@ -179,7 +179,7 @@ function initContentScript() {
           _runChatScanAsync(scanId, message).catch(err => {
             console.error('[SuriinAI] Chat scan failed');
             chrome.runtime.sendMessage({action:'STORE_ANONYMOUS_SCAN_RESULT',scanId,
-              result:{success:false,error:'Chat scan failed. Please try again.'}});
+              result:{success:false,error:err.message || 'Chat scan failed. Please try again.'}});
 
           });
 
@@ -552,14 +552,6 @@ function _isInsideActiveFacebookChatbox(el) {
   return !!_getContainingFacebookChatboxRoot(el);
 }
 
-function _getMessengerComposerRoot() {
-  if (!_isMessengerHost()) return null;
-  const inputs = Array.from(document.querySelectorAll('[role="textbox"], [contenteditable="true"], textarea'));
-  const visibleInputs = inputs.filter((el) => _isElementVisible(el) && !el.closest('nav, [role="navigation"], [aria-label*="Chats" i]'));
-  if (!visibleInputs.length) return null;
-  const input = visibleInputs[visibleInputs.length - 1];
-  return input.closest('[role="main"]') || document.querySelector('[role="main"]') || null;
-}
 
 function _isMessengerMainMessageSurface(el) {
   if (!_isMessengerHost() || !el || !(el instanceof Element)) return false;
@@ -2429,22 +2421,49 @@ async function scanCurrentChatAndHighlight(opts = {}) {
     const root = threads[0];
     _manualRoot = root;
     const conversationId = root ? SuriinAutoConversation.identity(root) : 'unavailable';
-    const records = root ? SuriinMessageCollector.collect(root, conversationId) : [];
+    if (!root) throw new Error('No supported chat is open. Open a Messenger conversation and reload the page.');
+    const records = SuriinMessageCollector.collect(root, conversationId);
     const originals = new Map();
     const anonymous = SuriinConversationReview.anonymize(records, scanToken, originals);
     if (scanToken === _manualConversationToken) _manualRedact = anonymous.redact;
-    const review = SuriinConversationReview.prepare(anonymous.messages);
+    const review = SuriinConversationReview.prepare(anonymous.messages, 12);
+    if (!review.coverage.submitted) throw new Error(review.coverage.unknown
+      ? 'The page does not expose reliable sender labels. Use highlighted-text scanning for this message.'
+      : 'No received messages were found. Current-chat and Auto Scan check received messages; use highlighted-text scanning for your own sent text.');
+    const deadline = Date.now() + 90000;
+    let lastFailure = '';
+    let attempted = 0;
     const results = [], evidenceItems = [];
-    for (const messages of review.groups) {
-      let result;
-      try { result = await _callBackgroundScan(messages.map(r => r.text).join('\n'), 1, true); } catch { result = null; }
-      if (!result?.success) { review.coverage.failed += messages.length; continue; }
-      result = SuriinPrivacy.cleanTree(result, anonymous.redact);
-      try { results.push({...SuriinRisk.normalize(result), sender_id:messages[0].sender_id, message_ids:messages.map(r => r.message_id), input_text:messages.map(r => r.text).join('\n')}); }
-      catch { review.coverage.failed += messages.length; continue; }
-      review.coverage.analyzed += messages.length;
-      evidenceItems.push(...SuriinConversationReview.evidence(messages, result));
+    scanGroups: for (const group of review.groups) {
+      for (const [index, record] of group.entries()) {
+        if(Date.now() >= deadline) {
+          review.coverage.omitted += review.coverage.submitted-attempted;
+          review.coverage.submitted = attempted;
+          review.coverage.truncation = 'Time limit reached; remaining messages were not scanned.';
+          break scanGroups;
+        }
+        attempted++;
+        const wire = r => ({message_id:r.message_id, sender_id:r.sender_id, direction:r.direction,
+          order:r.order, text:r.text, revision:'1'});
+        const snapshot = {request_id:crypto.randomUUID(), conversation_id:scanToken,
+          target_message_id:record.message_id, target_revision:'1', context_version:'1',
+          pipeline_version:SuriinConversation.defaults.pipeline, inference_mode:'supported_context',
+          target:wire(record), context:group.slice(Math.max(0,index-8),index).map(wire)};
+        let result;
+        try {
+          result = await chrome.runtime.sendMessage({action:'SCAN_MANUAL_TARGET', snapshot});
+          if (!result?.success) throw new Error(result?.error || 'Scanning service unavailable');
+          result = SuriinPrivacy.cleanTree(result, anonymous.redact);
+          results.push({...SuriinRisk.normalize(result), sender_id:record.sender_id,
+            message_ids:[record.message_id], input_text:record.text});
+        } catch(error) { review.coverage.failed++; lastFailure=error.message; continue; }
+        review.coverage.analyzed++;
+        review.coverage.context_used ||= !!result.context_used;
+        review.coverage.text_omitted ||= result.target_coverage === 'partial';
+        evidenceItems.push(...SuriinConversationReview.evidence([record], result));
+      }
     }
+    if (!results.length) throw new Error('No messages were successfully scanned. '+lastFailure);
     evidenceItems.sort((a,b) => a.order-b.order);
     for (const evidence of evidenceItems) {
       const record = originals.get(evidence.local_ref);
@@ -2464,7 +2483,10 @@ async function scanCurrentChatAndHighlight(opts = {}) {
     return {overallStatus:aggregate?.risk_level || 'UNAVAILABLE', worstResult:aggregate,
       totalBubblesScanned:review.coverage.analyzed, threatCount:aggregate && SuriinRisk.status(aggregate) !== 'safe' ? 1 : 0,
       flaggedResults:[], marks:[], conversation};
-  } finally { _manualScanActive = false; }
+  } finally {
+    _manualScanActive = false;
+    if (typeof _autoScanObserverActive !== 'undefined' && _autoScanObserverActive) void startAutoScanObserver();
+  }
 }
 
 /**
@@ -5382,26 +5404,6 @@ function _renderFrame() {
   requestAnimationFrame(_renderFrame);
 }
 
-/** Shows or hides icon + all highlights in a ContainerOverlay (never touches modal) */
-function _setContainerVisible(co, visible) {
-  if (visible) {
-    co.iconHost?.style.setProperty('display', 'flex', 'important');
-    for (const he of co.highlights.values()) {
-      if (he.highlightOverlays && Array.isArray(he.highlightOverlays)) {
-        he.highlightOverlays.forEach(el => el?.style.setProperty('display', 'block', 'important'));
-      }
-      he.highlightOverlay?.style.setProperty('display', 'block', 'important');
-    }
-  } else {
-    co.iconHost?.style.setProperty('display', 'none', 'important');
-    for (const he of co.highlights.values()) {
-      if (he.highlightOverlays && Array.isArray(he.highlightOverlays)) {
-        he.highlightOverlays.forEach(el => el?.style.setProperty('display', 'none', 'important'));
-      }
-      he.highlightOverlay?.style.setProperty('display', 'none', 'important');
-    }
-  }
-}
 
 /**
  * Walks the DOM to find a text node containing the search string.

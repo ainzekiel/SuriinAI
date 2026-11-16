@@ -57,6 +57,7 @@ async function initExpertSettings(user) {
       .then((doc) => {
         if (doc.exists) {
           const data = doc.data();
+          for (const key of ['gender', 'address']) document.getElementById('settings-' + key).value = data[key] ?? user.user_metadata?.[key] ?? '';
           if (createdEl   && data.createdAt)  createdEl.textContent  = formatDate(data.createdAt);
           if (lastLoginEl && data.lastLogin)  lastLoginEl.textContent = formatDate(data.lastLogin);
           if (displayNameInput && data.displayName) displayNameInput.value = data.displayName;
@@ -89,6 +90,8 @@ function setupUpdateProfileForm(user, db) {
     e.preventDefault();
     const firstName   = (document.getElementById('settings-first-name')?.value  || '').trim();
     const lastName    = (document.getElementById('settings-last-name')?.value   || '').trim();
+    const gender = document.getElementById('settings-gender').value;
+    const address = document.getElementById('settings-address').value.trim();
     const phone       = (document.getElementById('settings-phone')?.value       || '').trim();
     const displayName = (document.getElementById('settings-display-name')?.value || '').trim()
                         || [firstName, lastName].filter(Boolean).join(' ')
@@ -99,7 +102,7 @@ function setupUpdateProfileForm(user, db) {
     btn.disabled = true;
     try {
       if (!db) throw new Error('Account service unavailable. Please refresh and retry.');
-      const update = { firstName, lastName, phone };
+      const update = { firstName, lastName, phone, gender, address };
       if (displayName) update.displayName = displayName;
       await db.table('users').record(user.id).update(update);
       if (displayName) await window.suriinSession.updateProfile({ displayName });

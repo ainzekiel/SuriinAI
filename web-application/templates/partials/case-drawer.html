@@ -1,0 +1,15 @@
+<dialog id="case-drawer" class="case-drawer" aria-labelledby="case-title">
+          <header><div><h2>Case details</h2><p id="case-title"></p></div><button id="case-close" class="btn btn--ghost btn--sm" aria-label="Close case details">Close</button></header>
+          <div class="case-drawer-content">
+            <section><h3>Report information</h3><dl id="case-meta"></dl></section>
+            <section><h3>Submitted evidence</h3><div id="case-evidence"></div></section>
+            <section><h3>Automated assessment</h3><div id="case-assessment"></div></section>
+            <section id="case-outcome"><h3>Expert review</h3><div id="case-verdict"></div></section>
+            <details open class="case-history-section"><summary>Case and assignment history</summary><ul id="case-history"></ul><a id="case-audit-link" hidden>View case audit events</a> · <a href="/admin-audit-logs">View all audit logs</a></details>
+            <div class="case-review-actions" id="case-review-actions"></div>
+            <form id="case-release-form" hidden><h3>Release assignment</h3><p>Returns this case to the unassigned queue. The previous expert will no longer be able to submit a verdict.</p>
+              <label for="case-release-reason">Reason for release (required)</label><textarea id="case-release-reason" required minlength="3" maxlength="1000"></textarea>
+              <button id="case-release-submit" class="btn btn--primary" disabled>Release assignment</button>
+            </form><p id="case-feedback" role="status" aria-live="polite"></p>
+          </div>
+        </dialog>

@@ -2,8 +2,9 @@
 import os
 import math
 from .pipeline import RiskPipeline, extract_links
+from .grounded_reasoning import credential_followup
 
-PIPELINE_VERSION = 'conversation-v1:xlmr_int8_linear_v2_retuned_deploy'
+PIPELINE_VERSION = 'conversation-v1:xlmr_v7_seed42'
 KEYS = ('request_id', 'conversation_id', 'target_message_id', 'target_revision', 'context_version')
 
 
@@ -38,7 +39,8 @@ def validate(data):
 def prepare(model, target, context, experimental=False, sender_context=False):
     tokenizer = model.tokenizer
     budget = model.metadata['max_length']
-    count = lambda text: len(tokenizer.encode(text, add_special_tokens=True))
+    prefix = getattr(model, 'target_prefix', '')
+    count = lambda text: len(tokenizer.encode(prefix + text, add_special_tokens=True))
     text = target['text']
     info = dict(inference_mode='experimental_context' if experimental else 'target_only',
                 context_used=False, included_context_count=0, truncation_status='none',
@@ -125,11 +127,26 @@ def scan_conversation(data, db, model, url_scorer=None, ai_threshold=None):
                              and item.get('text') and item['text'] in allowed[item['source_message_id']]['text']]
         supported_ids = {item['source_message_id'] for key in ('evidence', 'indicators') for item in analysis[key]}
         supporting.extend(mid for mid in analysis.get('supporting_message_ids', []) if mid in supported_ids)
-        info.update(context_used=True, included_context_count=len(included),
-                    inference_mode='supported_context', conversational_capability='target_aware')
+        used = analysis.get('included_context_count', len(included))
+        if used < len(included):
+            info['truncation_status'] = 'context_budget_limited'
+        info.update(context_used=bool(used), included_context_count=used,
+                    inference_mode='supported_context' if used else 'target_only', conversational_capability='target_aware')
         return analysis
     kwargs = {'url_scorer': url_scorer} if url_scorer else {}
-    result = RiskPipeline(db, predict, ai_threshold=ai_threshold, **kwargs).scan(target['text'])
+    def prior_code_request():
+        # Only link immediately adjacent turns that the model actually consumed.
+        # An intervening reply can change what "send it" refers to.
+        if not info['context_used'] or not included or included[-1] is not context[-1]:
+            return False
+        previous = included[-1]
+        if not credential_followup(target['text'], previous['text']):
+            return False
+        supporting.append(previous['message_id'])
+        return True
+
+    result = RiskPipeline(db, predict, ai_threshold=ai_threshold, **kwargs).scan(
+        target['text'], prior_code_request=prior_code_request)
     if result['nlp_skipped']:
         info.update(context_used=False, included_context_count=0, truncation_status='nlp_not_run', target_coverage='nlp_not_run')
     source = dict(source_message_id=data['target_message_id'], source_sender_id=target['sender_id'])

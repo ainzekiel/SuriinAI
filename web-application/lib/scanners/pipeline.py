@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlsplit
 from .url_scanner import score_url
 from .contextual_signals import contextual_finding
+from .grounded_reasoning import explain
 
 LINK = re.compile(r'(?<![\w@])(?:https?://[^\s<>"\x27]+|(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:[/?#][^\s<>"\x27]*)?)(?![\w@])', re.I)
 
@@ -68,7 +69,7 @@ class RiskPipeline:
             contexts.append('warning_or_discussion' if warning else 'solicitation' if request else 'mention')
         return 'solicitation' if 'solicitation' in contexts else 'warning_or_discussion' if 'warning_or_discussion' in contexts else 'mention'
 
-    def scan(self, text):
+    def scan(self, text, *, prior_code_request=None):
         links = extract_links(text)
         pure = len(links) == 1 and text.strip().rstrip('.,;:!?)]}') == links[0][0]
         kind = 'PURE_URL' if pure else 'TEXT_WITH_URL' if links else 'TEXT_ONLY'
@@ -112,6 +113,17 @@ class RiskPipeline:
             result['display_status'] = ('critical' if result['risk_level'] == 'CRITICAL' else
                 'warning' if result['risk_level'] in ('MEDIUM', 'HIGH') or result['model_warning'] or advisory else 'safe')
             if result['nlp_analysis']: result['checks']['message']['status']='completed'
+            analysis = result['nlp_analysis']
+            if analysis and analysis.get('model_version') == 'xlmr_v7_seed42_fp32_testing':
+                grounded = explain(text, analysis, bool(prior_code_request and prior_code_request()))
+                allowed = set(grounded['supported_signs'])
+                unsupported = {'Predicted tactic: ' + t['label'] for t in analysis['techniques']
+                               if t['name'] not in allowed}
+                result['flags'] = [f for f in result['flags'] if f not in unsupported]
+                analysis = dict(analysis, grounded_reasoning=grounded, explanation=grounded['reason'])
+                if result['reason'] == result['nlp_analysis']['explanation']:
+                    result['reason'] = grounded['reason']
+                result['nlp_analysis'] = analysis
             result['explanation'] = result['reason']
             if result['nlp_analysis'] and 'contextual_signal' not in result['breakdown'] and result['reason'] != result['nlp_analysis']['explanation']:
                 result['explanation'] += ' ' + result['nlp_analysis']['explanation']

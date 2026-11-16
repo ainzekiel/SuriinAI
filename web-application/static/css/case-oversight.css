@@ -32,3 +32,19 @@
 .case-drawer #case-history { padding-left:20px; }
 .case-drawer #case-history li { padding:8px 0; border-bottom:1px solid var(--clr-border); }
 .case-drawer #case-release-form { padding-top:8px; margin-top:24px; border-top:1px solid var(--clr-border); }
+
+.case-oversight .reports-header #oversight-count {margin:0 0 0 auto;}
+#oversight-search {flex:1 1 220px;min-width:0;}
+.case-drawer {width:min(780px,calc(100vw - 24px));}
+.case-drawer-content > section {padding:14px 16px;border:1px solid var(--clr-border);border-radius:10px;margin-bottom:14px;}
+.case-drawer-content > section > h3 {margin:0 0 12px;font-size:var(--font-base);}
+.case-drawer dl#case-meta {display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;background:transparent;padding:0;}
+.case-drawer dt {color:var(--clr-text-secondary);}
+.case-drawer dd {overflow-wrap:anywhere;margin:0;}
+
+.oversight-filter-pair {display:flex;gap:6px;align-items:center;}
+.case-oversight .oversight-filter-pair select {width:auto;min-width:0;flex:none;}
+.case-oversight .oversight-filterbar {gap:10px;}
+.case-oversight #oversight-search {width:auto;min-width:12em;flex:1 1 14em;}
+.case-drawer .user-message h4 {margin-bottom:2px;}
+.case-drawer .user-message-preview {margin-top:2px;}

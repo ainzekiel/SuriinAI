@@ -35,9 +35,9 @@ class RouteTests(unittest.TestCase):
         signup = self.module.app.test_client().get('/login').get_data(as_text=True)
         self.assertNotIn('Review privacy summary', signup)
         self.assertNotIn('opens in a new tab', signup)
-        self.assertIn('privacy-required-message', signup)
-        self.assertNotIn('signup-terms-consent', signup)
-        self.assertIn('I also accept the Terms and Conditions', signup)
+        for field in ('signup-privacy-consent', 'signup-terms-consent'):
+            self.assertRegex(signup, rf'<input[^>]*id="{field}"[^>]*required')
+        self.assertIn('data-terms-dialog', signup)
 
     @classmethod
     def setUpClass(cls):
@@ -153,6 +153,10 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(response.json['final_risk_score'], 100)
                 self.assertTrue(response.json['layer_1_override'])
             self.assertEqual(self.client.post('/api/v1/scan', json={'text': []}).status_code, 400)
+            for path in ('/api/scan-text', '/api/scan'):
+                for body in ([], {'text': 123}, {'text': 'x' * 50001}):
+                    self.assertEqual(self.client.post(path, json=body).status_code, 400)
+
 
     def test_contextual_scan_model_unavailable_is_not_safe(self):
         from test_risk_pipeline import Store

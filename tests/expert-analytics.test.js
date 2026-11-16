@@ -15,9 +15,9 @@ test('release changes current workload, final reviewer gets credit, and reclosed
  const rows=[report('active',{status:'Under Investigation',reviewedBy:null}),report('released',{status:'Unassigned',assigned_to:null,reviewedBy:null}),report('other',{reviewedBy:'other'}),report('reclosed',{resolutionHistory:[{status:'Reopened'}]})];
  const m=summarize(rows,'me',{now});assert.equal(m.active,1);assert.equal(m.total,1);
 });
-test('demo records are excluded by default and explicit inclusion deduplicates fetches',()=>{
- const r=report('demo',{is_demo:true});const m=summarize([r,r],'me',{now});assert.equal(m.total,0);assert.equal(m.demoCount,1);assert.equal(m.agreement,null);
- assert.equal(summarize([r,r],'me',{now,includeDemo:true}).total,1);
+test('legacy demo records stay excluded and ordinary records are deduplicated',()=>{
+ const r=report('demo',{is_demo:true});const m=summarize([r,r],'me',{now});assert.equal(m.total,0);assert.equal(m.agreement,null);
+ assert.equal(summarize([report('real'),report('real')],'me',{now}).total,1);
 });
 test('missing, future, negative and out-of-period timestamps never imply zero review time',()=>{
  const rows=[report('missing',{resolvedAt:null}),report('future',{resolvedAt:'2027-01-01'}),report('old',{resolvedAt:'2025-01-01'}),report('invalid',{claimedAt:'2026-10-27'}),report('noclaim',{claimedAt:null})];
@@ -40,9 +40,11 @@ test('expert-confirmed categories do not substitute model predictions',()=>{
  assert.equal(m.suspected['Prize scam'],2);assert.equal(m.confirmed['Not recorded'],1);assert.equal(m.confirmed.Impersonation,1);
 });
 
-test('analytics page renders demo filters and handles retrieval failure without misleading zeroes',async()=>{
+test('analytics page removes demo control, shows empty charts, and distinguishes retrieval failure',async()=>{
  class Element {
   constructor(){this.value='';this.textContent='';this.children=[];this.style={};this.events={};this.checked=false;}
+  insertRow(){const row=new Element();this.append(row);return row;}
+  insertCell(){const cell=new Element();this.append(cell);return cell;}
   append(n){this.children.push(n);} replaceChildren(){this.children=[];} setAttribute(){}
   addEventListener(type,fn){this.events[type]=fn;}
  }
@@ -53,7 +55,7 @@ test('analytics page renders demo filters and handles retrieval failure without 
  const demo=report('demo',{is_demo:true});
  const ctx=vm.createContext({window:{suriinSession:{currentUser:async()=>({id:'me'})},__suriinRecords:{table:()=>({filter:field=>{fields.push(field);return {all:async()=>{if(fail)throw Error('offline');return {docs:[{id:demo.id,data:()=>demo}]};}};}})}},document:{getElementById:id=>{assert.ok(elements[id],`Missing template ID ${id}`);return elements[id];},createElement:()=>new Element(),addEventListener:(event,fn)=>{ready=fn;},documentElement:{}},getComputedStyle:()=>({getPropertyValue:()=>''}),Chart:class{destroy(){}},ExpertAnalyticsMetrics:context.window.ExpertAnalyticsMetrics});
  vm.runInContext(readFileSync(new URL('../web-application/static/js/expert-analytics.js',import.meta.url),'utf8'),ctx);
- await ready();assert.equal(elements['ea-total'].textContent,0);assert.match(elements['analytics-feedback'].textContent,/1 demo cases excluded/);assert.equal(fields.length,4);
- elements['analytics-demo'].checked=true;elements['analytics-demo'].events.change();assert.equal(elements['ea-total'].textContent,1);assert.match(elements['analytics-feedback'].textContent,/Demo data included/);
+ await ready();assert.equal(elements['ea-total'].textContent,0);assert.match(elements['analytics-feedback'].textContent,/recorded assignments/);assert.equal(fields.length,4);
+ assert.equal(elements['analytics-demo'],undefined);assert.equal(elements['ea-counts-categories'].children[0].textContent,'No recorded cases: 0');
  fail=true;await elements['analytics-refresh'].events.click();assert.equal(elements['ea-total'].textContent,'—');assert.match(elements['analytics-feedback'].textContent,/Couldn’t load/);assert.equal(elements['analytics-content'].hidden,false);assert.equal(elements['analytics-refresh'].disabled,false);
 });

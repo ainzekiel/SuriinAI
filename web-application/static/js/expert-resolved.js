@@ -143,7 +143,7 @@ let resolvedVerdictFilter = 'all';
 let currentExpertId = null;
 let resolvedUiInitialized = false;
 
-window.addEventListener('suriin:auth-ready', (e) => {
+window.addEventListener('suriin:auth-ready', async (e) => {
   const { role, user } = e.detail;
 
   if (role !== 'expert') {
@@ -160,7 +160,21 @@ window.addEventListener('suriin:auth-ready', (e) => {
     setupResolvedTabs();
     resolvedUiInitialized = true;
   }
-  loadResolvedReports();
+  await loadResolvedReports();
+  const target=new URLSearchParams(location.search).get('report_id');
+  if(!target)return;
+  if(!resolvedReports.some(report=>report.id===target)){
+    try{
+      const doc=await window.__suriinRecords.table('scam_reports').record(target).get();
+      if(!doc.exists){showDashboardToast('Case unavailable.','error');return;}
+      const report={id:target,...doc.data()};
+      if(!['resolved','reviewed','dismissed','confirmed'].includes(String(report.status).toLowerCase())){
+        location.replace('/expert-dashboard?report_id='+encodeURIComponent(target));return;
+      }
+      resolvedReports.push(report);
+    }catch{showDashboardToast('Could not open the case. Refresh to retry.','error');return;}
+  }
+  openReviewModal(target);
 });
 
 let unsubscribe_loadResolvedReports;
@@ -291,6 +305,7 @@ function renderResolvedTable() {
 
   // Apply verdict filter
   let currentReports = filteredReports.filter(r => {
+    if (resolvedVerdictFilter === 'dismissed') return String(r.status).toLowerCase()==='dismissed';
     if (resolvedVerdictFilter === 'all') return true;
     const v = String(r.expert_verdict || r.expertVerdict || '').trim().toLowerCase();
     if (resolvedVerdictFilter === 'safe') return v === 'safe' || v === 'verified safe';
@@ -386,7 +401,7 @@ function renderResolvedTable() {
     tr.onclick = () => openReviewModal(report.id, 'resolved');
 
     const platformDomain = extractPlatform(report.url);
-    const verdictText = report.expert_verdict || report.expertVerdict || (report.status==='Dismissed'?'Dismissed':'Not recorded');
+    const verdictText = String(report.status).toLowerCase()==='dismissed'?'Dismissed':report.expert_verdict || report.expertVerdict || 'Not recorded';
     const verdictPill = buildVerdictPillFromText(verdictText);
     const factorsHtml = escapeHtml(ExpertAssessment.readableLabel(report.expert_category || ExpertAssessment.category(report)));
 
@@ -774,6 +789,7 @@ function formatDateTwoLine(isoString) {
 
 function buildVerdictPillFromText(verdictText) {
   const v = String(verdictText || '').trim().toLowerCase();
+  if (v === 'dismissed') return '<span class="badge badge--verdict-invalid">Dismissed</span>';
   if (!v) return '<span class="badge">—</span>';
   if (v === 'safe' || v === 'verified safe') {
     return '<span class="badge" style="background: rgba(34,197,94,0.15); color:#22c55e; border:1px solid rgba(34,197,94,0.35);">Verified Safe</span>';
@@ -947,10 +963,10 @@ function openReviewModal(reportId, mode = 'resolved') {
   }
 
   // Notes section label
-  if (notesLabelEl) notesLabelEl.textContent = isDismissed ? 'Reason for Dismissal' : 'Expert Notes';
+  if (notesLabelEl) notesLabelEl.textContent = isDismissed ? 'Closure explanation' : 'Expert Notes';
 
   // Hide verdict, remediation, safety, reopen for dismissed
-  if (finalVerdictDisplayEl) finalVerdictDisplayEl.parentElement.style.display = isDismissed ? 'none' : '';
+  if (finalVerdictDisplayEl) finalVerdictDisplayEl.parentElement.style.display = '';
   if (remWrapperEl && isDismissed) remWrapperEl.style.display = 'none';
   if (safetyWrapperEl && isDismissed) safetyWrapperEl.style.display = 'none';
   if (reopenBtn) reopenBtn.style.display = isDismissed ? 'none' : '';
@@ -1033,6 +1049,7 @@ function openReviewModal(reportId, mode = 'resolved') {
 
   // ── AI Confidence ────────────────────────────────────────────
   ExpertAssessment.render(report);
+  window.CaseReview?.controls(document.getElementById('case-review-actions'),report,'expert',window.__suriinAuth?.user?.id || window.__suriinAuthData?.user?.id);
 
   if (imageWrapper && imageEl) {
     if (imageSource) {
@@ -1045,7 +1062,7 @@ function openReviewModal(reportId, mode = 'resolved') {
   }
 
   // ── Final Verdict (read-only single badge) ─────────────────────────────────
-  const verdict = report.expert_verdict || report.expertVerdict || 'Not recorded';
+  const verdict = isDismissed ? 'Dismissed' : report.expert_verdict || report.expertVerdict || 'Not recorded';
   let badgeCls = 'badge--safe';
   let badgeStyle = '';
   if (verdict === 'Confirmed Threat') {
@@ -1070,10 +1087,10 @@ function openReviewModal(reportId, mode = 'resolved') {
       : `<span class="badge ${badgeCls}">${escapeHtml(verdict)}</span>`;
   }
 
-  // ── Expert Notes / Reason for Dismissal ──────────────────────────────────
+  // ── Expert Notes / Closure explanation ──────────────────────────────────
   if (notesEl) {
     const notes = isDismissed
-      ? (report.dismissalNotes || report.expert_notes || report.expertNotes)
+      ? (report.verdict_reason || report.dismissalNotes || report.expert_notes || report.expertNotes)
       : (report.expert_notes || report.expertNotes);
     const placeholder = isDismissed ? 'No reason provided.' : 'No notes available.';
     if (notes) {

@@ -10,6 +10,7 @@ test('agreement excludes unknown verdicts and counts scam and safe agreements',(
   {status:'Reviewed',ai_verdict:'WARNING',expert_verdict:'Confirmed Threat'},
   {status:'Resolved',ai_verdict:'SAFE',expert_verdict:'Verified Safe'},
   {status:'Dismissed',ai_verdict:'CRITICAL',expert_verdict:'Verified Safe'},
+  {status:'Resolved',ai_verdict:'CRITICAL',expert_verdict:'Verified Safe'},
   {status:'Resolved',risk_score:1,expert_verdict:'Confirmed Threat'},
   {status:'Resolved',ai_verdict:'SAFE',expert_verdict:'Awaiting review'}
  ]);assert.equal(a.eligible,3);assert.equal(a.agreed,2);assert.equal(a.changes,1);assert.equal(a.percent,66.7);

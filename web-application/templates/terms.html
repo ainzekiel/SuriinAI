@@ -9,7 +9,7 @@
 </head>
 <body>
   <main style="max-width:900px;margin:32px auto;padding:0 16px;">
-    <nav aria-label="Legal pages"><a href="/">Back to Suriin AI</a> · <a href="/privacy">Privacy Policy</a></nav>
+    <nav aria-label="Legal pages"><button type="button" class="btn btn--ghost btn--sm privacy-back-btn" onclick="if (document.referrer &amp;&amp; new URL(document.referrer).origin === location.origin) history.back(); else location.href='/';">← Back</button> · <a href="/privacy">Privacy Policy</a></nav>
     {% include 'partials/terms-content.html' %}
   </main>
 </body>

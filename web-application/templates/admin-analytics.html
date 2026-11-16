@@ -9,6 +9,7 @@
   <title>Suriin AI - Analytics</title>
   <link rel="stylesheet" href="/static/css/style.css">
 <link rel="stylesheet" href="/static/css/admin-refinements.css">  <link rel="stylesheet" href="/static/css/theme.css">
+<link rel="stylesheet" href="/static/css/case-oversight.css">
 </head>
 <body>
   <!-- Loading overlay -->
@@ -162,7 +163,7 @@
             <article class="reports-section chart-card"><h2>Reports by platform</h2><div class="chart-frame" id="platform-chart"></div></article>
             <article class="reports-section chart-card"><div class="reports-header"><h2>Scam categories</h2><label>Category source <select id="category-mode"><option value="suspected">Suspected</option><option value="confirmed">Expert-confirmed</option></select></label></div><div class="chart-frame" id="category-chart"></div></article>
           </div>
-          <article class="reports-section"><div class="reports-header"><div><h2>Report drill-down</h2><p id="admin-report-count" class="reports-header__count"></p></div><label>Status <select id="admin-report-filter"><option value="all">All</option><option value="unassigned">Unassigned</option><option value="investigating">Under investigation</option><option value="resolved">Resolved</option><option value="high-today">High-risk today (UTC)</option></select></label><a href="/admin-dashboard#case-oversight">Case Management →</a></div><div class="table-scroll"><table class="reports-table"><thead><tr><th>Reference</th><th>Status</th><th>Submitted</th></tr></thead><tbody id="admin-report-rows"></tbody></table></div><button id="admin-report-more" class="btn btn--ghost btn--sm" hidden>Show more</button></article>
+          <article class="reports-section"><div class="reports-header"><div><h2>Report drill-down</h2><p id="admin-report-count" class="reports-header__count"></p></div><label>Status <select id="admin-report-filter"><option value="all">All</option><option value="unassigned">Unassigned</option><option value="investigating">Under investigation</option><option value="resolved">Resolved</option><option value="high-today">High-risk today (UTC)</option></select></label><a href="/admin-dashboard#case-oversight">Case Management →</a></div><div class="table-scroll"><table class="reports-table"><thead><tr><th>Reference</th><th>Status</th><th>Submitted</th></tr></thead><tbody id="admin-report-rows"></tbody></table></div><nav aria-label="Report pages"><button id="admin-report-prev" class="btn btn--ghost btn--sm">Previous</button><span id="admin-report-page" aria-live="polite"></span><button id="admin-report-more" class="btn btn--ghost btn--sm">Next</button></nav></article>
         </section>
         <section role="tabpanel" id="expert-performance" aria-labelledby="tab-expert-performance" hidden>
           <p>Resolved cases use their resolution date within the selected period. Active cases are current. Average review time measures claim to resolution; missing timestamps are excluded.</p>
@@ -172,11 +173,11 @@
         </section>
         <section role="tabpanel" id="detection-quality" aria-labelledby="tab-detection-quality" hidden>
           <p>Based on submitted reports with comparable expert reviews.</p><div id="quality-counts" class="metric-strip"></div>
-          <details class="metric-about"><summary>About these metrics</summary><p>Agreement compares recorded automated decisions and explicit expert verdicts on reviewed reports submitted in the selected period. It is not probability calibration or accuracy across all scans. Verdict changes use the same denominator. SEC counts require an explicit SEC advisory match. Evidence-source counts describe recorded fields, not which layer caused a detection; missing records are shown separately.</p></details>
-          <details id="verdict-directions"><summary>Verdict change directions</summary><p id="verdict-directions-text"></p></details>
+          <section class="metric-about chart-notes"><h3>About these metrics</h3><p>Agreement compares recorded automated decisions and explicit expert verdicts on reviewed reports submitted in the selected period. It is not probability calibration or accuracy across all scans. Verdict changes use the same denominator. SEC counts require an explicit SEC advisory match. Evidence-source counts describe recorded fields, not which layer caused a detection; missing records are shown separately.</p></section>
           <div class="analytics-grid"><article class="reports-section chart-card"><h2>AI vs expert verdicts</h2><div class="chart-frame" id="verdict-matrix"></div></article><article class="reports-section chart-card"><h2>Recorded evidence sources</h2><div class="chart-frame" id="sources-chart"></div></article></div>
         </section>
-      </main>
+      {% include 'partials/case-drawer.html' %}
+</main>
     </div>
   </div>
 
@@ -184,10 +185,13 @@
   <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
   <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
+  <script src="/static/js/case-review.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
   <script src="/static/js/admin-metrics.js"></script>
   <script src="/static/js/user-report-view.js"></script>
-  <script src="/static/js/admin-analytics.js"></script>
+  <script src="/static/js/admin-case-oversight.js"></script>
+<script src="/static/js/pdf-preview.js"></script>
+<script src="/static/js/admin-analytics.js"></script>
 </body>
 </html>

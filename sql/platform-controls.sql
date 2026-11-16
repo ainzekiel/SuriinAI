@@ -23,7 +23,7 @@ revoke all on function private.guard_registration() from public;
 drop trigger if exists platform_registration_guard on auth.users;
 create trigger platform_registration_guard before insert on auth.users for each row execute function private.guard_registration();
 do $$ declare t text; begin
- foreach t in array array['scam_reports','user_notifications','staff_notifications','training_corpus'] loop
+ foreach t in array array['scam_reports','user_notifications','staff_notifications'] loop
   execute format('drop policy if exists platform_maintenance on public.%I',t);
   execute format('create policy platform_maintenance on public.%I as restrictive for all to authenticated using(private.platform_available()) with check(private.platform_available())',t);
  end loop;
@@ -33,7 +33,7 @@ language plpgsql set search_path='' as $$
 declare k text;
 begin
  if new.id='global_settings' then
-  foreach k in array array['maintenanceMode','acceptNewRegistrations','autoThreatTelemetry'] loop
+  foreach k in array array['maintenanceMode','acceptNewRegistrations'] loop
    if new.data ? k and jsonb_typeof(new.data->k)<>'boolean' then raise exception 'Invalid platform switch'; end if;
   end loop;
   if new.data ? 'aiConfidenceThreshold' then

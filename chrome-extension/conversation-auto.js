@@ -4,7 +4,9 @@
   const roots = new WeakMap(); 
   let visible = new Map();
   let collectedRecords = new Map();
-  let diagnostic;
+  function scanFeedback(message) {
+    try { Promise.resolve(chrome.storage.local.set({suriin_auto_scan_error: message ? {message, at: Date.now()} : null})).catch(() => {}); } catch {}
+  }
   const evidenceSessions = new Map();
   const renderedResults = new Map();
   function identity(root) {
@@ -26,6 +28,10 @@
     return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
   }
   function process() {
+    try { collectVisibleMessages(); }
+    catch (error) { console.warn('[SuriinAI] Auto scan collection failed:', error); scanFeedback('Auto Scan could not read this conversation. Reload the page and restart Auto Scan.'); }
+  }
+  function collectVisibleMessages() {
     clearTimeout(timer); clearTimeout(maximum); timer = maximum = null;
     if (!enabled) return;
     const nextVisible = new Map(), nextRecords = new Map();
@@ -59,11 +65,9 @@
         }
       }
     }
+    if(!threads.length)scanFeedback('Open a supported Messenger conversation to use Auto Scan.');
+    else if(!incoming)scanFeedback(unknown?'Sender labels are unavailable. Use highlighted-text scanning.':'No received messages found. Auto Scan does not assess your own outgoing messages.');
     visible = nextVisible; collectedRecords = nextRecords;
-    if (diagnostic) {
-      const label = `Suriin Auto: ${threads.length} chats, ${collected} messages, ${incoming} incoming, ${unknown} unidentified. ${renderedResults.size} flagged results; ${queue.length} queued.`;
-      if (diagnostic.textContent !== label) diagnostic.textContent = label;
-    }
     void drain();
   }
   function schedule() {
@@ -82,7 +86,7 @@
         // Raw platform identities stay in this content script. Every request has fresh aliases.
         const scanToken = crypto.randomUUID(), refs = new Map();
         const anonymous = SuriinConversationReview.anonymize([...snapshot.context, snapshot.target].map(r => ({...r, sender_name:collectedRecords.get(snapshot.conversation_id)?.get(r.message_id)?.sender_name})), scanToken, refs);
-        const wireRecords = anonymous.messages.map(({local_ref, ...record}) => ({...record, revision:'1'}));
+        const wireRecords = anonymous.messages.map(({local_ref, sent_at, delivery_channel, ...record}) => ({...record, revision:'1'}));
         const target = wireRecords.at(-1);
         const wire = {request_id:scanToken, conversation_id:scanToken, target_message_id:target.message_id,
           target_revision:'1', context_version:'1', pipeline_version:snapshot.pipeline_version,
@@ -92,7 +96,13 @@
         catch { result = null; }
         if (!enabled || generation !== epoch) break;
         process();
-        if (!result?.success || ['request_id','conversation_id','target_message_id','target_revision','context_version'].some(k => result[k] !== wire[k])) continue;
+        if (!result?.success) {
+          scanFeedback(result?.error || 'Auto scan could not analyze a message. Check your connection and restart Auto Scan to retry.');
+          if (!snapshot.retry && buffer.valid(snapshot)) queue.push({...snapshot,retry:true});
+          continue;
+        }
+        scanFeedback(null);
+        if (['request_id','conversation_id','target_message_id','target_revision','context_version'].some(k => result[k] !== wire[k])) continue;
         result = SuriinPrivacy.cleanTree(result, anonymous.redact);
         const localResult = {...result};
         for (const key of ['request_id','conversation_id','target_message_id','target_revision','context_version']) localResult[key] = snapshot[key];
@@ -134,7 +144,7 @@
               renderBubble(node, presented, snapshot.target.text);
             } catch (error) {
               console.error('[SuriinAI] Failed to render flagged message:', error);
-              if (diagnostic) diagnostic.textContent = 'Suriin Auto: scan flagged, but display failed: ' + error.message;
+              scanFeedback('A flagged message could not be displayed. Reload the page and restart Auto Scan.');
             }
           }
           // Use the existing icon/modal presentation instead of a second card.
@@ -142,16 +152,12 @@
         }
 
       }
-    } finally { running = false; if (enabled && queue.length) void drain(); }
+    } catch (error) { console.warn('[SuriinAI] Auto scan failed:', error); scanFeedback('Auto scan was interrupted. Reload this page and restart Auto Scan.'); } finally { running = false; if (enabled && queue.length) void drain(); }
   }
   function start() {
     if (enabled) return;
-    enabled = true; epoch++;
+    enabled = true; epoch++; scanFeedback(null);
     buffer = new SuriinConversation.Buffer({ scanExisting: true, debounce: 150, maxWait: 500 });
-    diagnostic = document.createElement('div');
-    diagnostic.dataset.suriinAutoResult = 'status';
-    diagnostic.style.cssText = 'position:fixed;bottom:8px;left:8px;z-index:2147483647;max-width:360px;padding:8px;background:#201537;color:white;font:12px/1.4 Arial;border-radius:6px;pointer-events:none';
-    document.body.append?.(diagnostic);
     observer = new MutationObserver(mutations => {
       if (mutations.some(m => !m.target.closest?.('[data-suriin-auto-result]') &&
           !(m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every(n => n.nodeType === 1 && n.matches('[data-suriin-auto-result]'))))) schedule();
@@ -165,9 +171,11 @@
   }
   function stop() {
     enabled = false; epoch++; observer?.disconnect(); clearTimeout(timer); clearTimeout(maximum); clearInterval(expiry);
-    timer = maximum = null; queue = []; buffer?.clear(); visible.clear(); collectedRecords.clear();
+    timer = maximum = null; queue = []; buffer?.clear();
+    for(const nodes of visible.values())for(const node of nodes.values())globalThis.SuriinBubbleRenderer?.clear?.(node);
+    visible.clear(); collectedRecords.clear();
     document.querySelectorAll('[data-suriin-auto-result]').forEach(n => n.remove());
-    diagnostic = null;
+    scanFeedback(null);
     renderedResults.clear(); evidenceSessions.clear();
   }
   function session(token) {

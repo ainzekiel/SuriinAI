@@ -7,7 +7,7 @@ function setup({owner='expert',status='Under Investigation',selection='Confirmed
  const elements=Object.fromEntries(Object.entries({'modal-verdict-reason':'Evidence supports this verdict','modal-status':selection,'modal-expert-notes':'Original notes','expert-category':'Prize scam','modal-remediation-plan':remediation,'modal-safety-justification':safety,'remediation-plan-section':'' ,'submit-review-btn':'','expert-save-notes':'','expert-save-status':''}).map(([id,value])=>[id,{value,style:{display:'none'},disabled:false,focus(){}}]));
  const writes=[],messages=[];
  const doc={exists:true,data:()=>({assigned_to:owner,status})};
- const context=vm.createContext({console,document:{getElementById:id=>elements[id]},window:{__suriinAuth:{user:{id:'expert'}},__suriinRecords:{table:()=>({record:()=>({get:get||(async()=>doc),update:async data=>writes.push(data)})})}},selectedReportId:'case-1',selectedReport:{id:'case-1'},showModalToast:message=>messages.push(message),loadTriageReports:async()=>{}});
+ const context=vm.createContext({console,document:{getElementById:id=>elements[id]},window:{__suriinAuth:{user:{id:'expert'}},__suriinRecords:{table:()=>({record:()=>({get:get||(async()=>doc),update:async data=>writes.push(data)})})}},selectedReportId:'case-1',selectedReport:{id:'case-1',assigned_to:owner},showModalToast:message=>messages.push(message),loadTriageReports:async()=>{}});
  vm.runInContext(source.slice(source.indexOf('async function saveExpertInvestigation()')),context);
  vm.runInContext(source.slice(source.indexOf('async function submitReview()'),source.indexOf('function buildRiskBadge(')),context);
  return {context,elements,writes,messages};
@@ -82,4 +82,19 @@ test('threat review requires a public explanation and keeps it in the saved reco
  await vm.runInContext('submitReview()',saved.context);
  assert.equal(saved.writes[0].verdict_reason,'Evidence supports this verdict');
  assert.equal(saved.context.selectedReport.verdict_reason,'Evidence supports this verdict');
+});
+
+test('unclaimed cases cannot submit and unchanged remediation templates explain how to proceed', async()=>{
+ const unclaimed=setup({owner:null,remediation:'Block sender'}); await vm.runInContext('submitReview()',unclaimed.context); assert.match(unclaimed.messages[0],/Claim this case/); assert.equal(unclaimed.writes.length,0);
+ const template=setup({remediation:'Block sender'}); template.elements['modal-remediation-plan'].dataset={templateText:'Block sender'}; await vm.runInContext('submitReview()',template.context); assert.match(template.messages[0],/Edit the recommended-actions template/); assert.equal(template.writes.length,0);
+});
+
+
+test('audit labels distinguish a resolved report from dismissal and other status transitions',()=>{
+ const ctx=vm.createContext({window:{}});
+ vm.runInContext(readFileSync(new URL('../web-application/static/js/case-review.js',import.meta.url),'utf8'),ctx);
+ const label=ctx.window.CaseReview.auditLabel;
+ assert.equal(label('CASE_STATUS_CHANGED',{status:'Resolved'}),'Report resolved');
+ assert.equal(label('CASE_STATUS_CHANGED',{status:'Dismissed'}),'Report closed');
+ assert.equal(label('CASE_STATUS_CHANGED',{status:'Under Investigation'}),'Case status changed');
 });

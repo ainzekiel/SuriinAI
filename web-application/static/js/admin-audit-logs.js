@@ -15,7 +15,7 @@ const auditLogsPerPage = 10;
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
 
-window.addEventListener('suriin:auth-ready', (e) => {
+function initAuditPage(e) {
   const { role } = e.detail;
 
   if (role !== 'admin') {
@@ -23,9 +23,12 @@ window.addEventListener('suriin:auth-ready', (e) => {
     return;
   }
 
+  if(unsubscribeLogs)return;
   initFilters();
   loadAuditLogs();
-});
+}
+window.addEventListener('suriin:auth-ready',initAuditPage);
+if(window.__suriinAuthData?.role==='admin')initAuditPage({detail:window.__suriinAuthData});
 
 // ── Filters ─────────────────────────────────────────────────────────────────
 
@@ -128,7 +131,7 @@ function openEventDrawer(log) {
   document.getElementById('event-id').textContent = log.id || '—';
   document.getElementById('event-timestamp').textContent = formatTimestampUTC(log.timestamp);
   document.getElementById('event-actor').textContent = escapeHtml(log.actorEmail || 'Unknown');
-  document.getElementById('event-action').textContent = formatActionLabel(log.action);
+  document.getElementById('event-action').textContent = formatActionLabel(log.action, log.metadata);
 
   // Populate Event Impact Summary
   const impactEl = document.getElementById('event-impact-text');
@@ -230,6 +233,7 @@ function loadAuditLogs() {
         ...doc.data()
       }));
 
+      if(!auditLinkFilters.has('event'))allAuditLogs=window.CaseReview.auditEvents(allAuditLogs);
       renderAuditTable();
 
       // Remove skeleton classes after data loads
@@ -278,7 +282,7 @@ function renderAuditTable() {
     filtered = filtered.filter(log => log.actorRole === currentFilter.role);
   }
   if (currentFilter.action) {
-    filtered = filtered.filter(log => log.action === currentFilter.action);
+    filtered = filtered.filter(log => formatActionLabel(log.action) === formatActionLabel(currentFilter.action));
   }
 
   // Apply date range filter
@@ -324,7 +328,7 @@ function renderAuditTable() {
 
   if (!n) {
     if (table) table.style.display = 'none';
-    if (emptyState) emptyState.style.display = '';
+    if (emptyState) {emptyState.style.display='';if(auditLinkFilters.has('target'))emptyState.textContent='No audit events recorded for this case.';}
     return;
   }
 
@@ -403,7 +407,7 @@ function renderAuditTable() {
 
     const timestamp = formatTimestamp(log.timestamp);
     const actorBadge = buildActorBadge(log.actorRole);
-    const actionLabel = formatActionLabel(log.action);
+    const actionLabel = formatActionLabel(log.action, log.metadata);
     const targetType = log.targetType || '—';
     const details = escapeHtml(log.details || '—');
 
@@ -463,7 +467,7 @@ function buildActorBadge(role) {
   return '<span class="badge badge--pending">Unknown</span>';
 }
 
-function formatActionLabel(action) {
+function formatActionLabel(action, metadata = {}) {
   if (!action) return 'Unknown';
 
   const labels = {
@@ -477,7 +481,7 @@ function formatActionLabel(action) {
     'RESOLVE_REPORT': 'Resolve Report'
   };
 
-  return labels[action] || action.replace(/_/g, ' ');
+  return window.CaseReview?.auditLabel(action, metadata) || labels[action] || action.replace(/_/g, ' ');
 }
 
 function getActionBadgeClass(action) {
@@ -511,7 +515,7 @@ function getFilteredAuditLogsForPdf() {
     filtered = filtered.filter(log => log.actorRole === currentFilter.role);
   }
   if (currentFilter.action) {
-    filtered = filtered.filter(log => log.action === currentFilter.action);
+    filtered = filtered.filter(log => formatActionLabel(log.action) === formatActionLabel(currentFilter.action));
   }
   if (currentFilter.startDate || currentFilter.endDate) {
     filtered = filtered.filter(log => {
@@ -615,7 +619,7 @@ function generateAuditPdfPreview() {
           formatTimestampUTC(log.timestamp),
           log.id || 'Not recorded',
           log.actorName || log.actorEmail || 'Unknown',
-          formatActionLabel(log.action),
+          formatActionLabel(log.action, log.metadata),
           [log.targetId || log.targetType || 'Not recorded', log.details || log.metadata?.reason || ''].join('\n')
         ];
       });

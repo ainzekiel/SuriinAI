@@ -14,11 +14,9 @@ import os
 import traceback
 import time
 from datetime import datetime, timezone
-from functools import wraps
 from lib.scan_snapshot import attach_snapshot, validate_snapshot
 import platform
 import socket
-import time
 import re
 
 from flask import Flask, render_template, request, jsonify, g
@@ -26,6 +24,7 @@ from flask_cors import CORS, cross_origin
 from dotenv import load_dotenv
 
 # ── SEC Watchlist Utilities ────────────────────────────────────────────────────
+from lib.scanners.v7_testing_model import TargetTooLongError
 from sec_utils import get_cache_metrics, reset_cache_metrics
 
 # ── Load environment variables ─────────────────────────────────────────────────
@@ -35,6 +34,8 @@ from supabase_store import get_db, verify_access_token, delete_auth_user, Invali
 
 # ── Flask App ──────────────────────────────────────────────────────────────────
 app = Flask(__name__)
+# Local servers can outlive a checkout update. Keep templates aligned with static assets.
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 
 @app.route('/favicon.ico')
 def favicon():
@@ -53,7 +54,6 @@ def supabase_template_config():
     return {'supabase_public_config': {
         'url': os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL', ''),
         'anonKey': os.getenv('NEXT_PUBLIC_SUPABASE_ANON_KEY') or os.getenv('SUPABASE_ANON_KEY', ''),
-        'redirectTo': os.getenv('SUPABASE_OAUTH_REDIRECT', request.url_root),
     }}
 
 @app.before_request
@@ -264,27 +264,18 @@ db = get_db()
 # ═══════════════════════════════════════════════════════════════════════════════
 #  AI MODEL LOADING
 # ═══════════════════════════════════════════════════════════════════════════════
-MODEL_PATH = os.path.join(os.path.dirname(__file__), 'xlmr_int8_linear_v2_retuned_deploy')
+MODEL_PRECISION = os.environ.get('SURIIN_V7_PRECISION', 'fp32').strip().lower()
+if MODEL_PRECISION not in {'fp32', 'int8'}:
+    raise ValueError('SURIIN_V7_PRECISION must be fp32 or int8')
+MODEL_PATH = os.path.join(os.path.dirname(__file__), f'xlmr_v7_seed42_{MODEL_PRECISION}_testing')
 nlp_engine = None
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  LOCAL WATCHLIST (SEC / DTI)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-LOCAL_BLACKLIST = [
-    "Shawnsei Holdings",
-    "Peso Piggy",
-    "MocaMoca fake",
-]
-
 _SCAN_TEXT_WS_RE = re.compile(r'\s+')
 _SCAN_TEXT_EDGE_QUOTES_RE = re.compile(r'^["\'\u201C\u201D\u2018\u2019]+|["\'\u201C\u201D\u2018\u2019]+$')
-_AI_FENCELINE_KEYWORDS_RE = re.compile(
-    r'\b(earn|earning|task|tasks|daily|telegram|tg|gcash|whatsapp|signal|click|link|bonus|salary|commission|part-?time|work\s*from\s*home|wfh)\b',
-    re.IGNORECASE
-)
-
-
 def sanitize_scan_text(value: str) -> str:
     if not isinstance(value, str):
         return ''
@@ -294,11 +285,11 @@ def sanitize_scan_text(value: str) -> str:
     return text
 
 try:
-    from lib.scanners.nlp_engine import NLPModel
-    nlp_engine = NLPModel(MODEL_PATH)
-    print('[SuriinAI] Loaded retuned v2 ONNX multitask model')
+    from lib.scanners.v7_testing_model import V7TestingModel
+    nlp_engine = V7TestingModel(MODEL_PATH)
+    print(f'[SuriinAI] Loaded {nlp_engine.metadata["model_version"]}')
 except Exception as error:
-    app.logger.exception('Unable to load retuned v2 model: %s', error)
+    app.logger.exception('Unable to load v7 model: %s', error)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -381,7 +372,6 @@ def admin_audit_logs():
 @app.route('/admin-intelligence')
 def admin_intelligence_page():
     """Serves the Admin Threat Intelligence & Training Data page."""
-    print('[DEBUG] /admin-intelligence route hit')
     return render_template('admin-intelligence.html')
 
 
@@ -436,59 +426,6 @@ def admin_user_management_page():
 #  AUTHENTICATION DECORATOR
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def verify_supabase_token(f):
-    """
-    Decorator to verify Supabase ID tokens from the Chrome extension.
-    
-    The decorator:
-    1. Looks for Authorization header with format: "Bearer <supabase_id_token>"
-    2. Uses supabase_admin.verify_access_token() to validate the token
-    3. Attaches user UID and email to g.user_uid and g.user_email on success
-    4. Returns 401 Unauthorized if token is missing/invalid/expired
-    """
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        # Get the Authorization header
-        auth_header = request.headers.get('Authorization', '')
-        
-        if not auth_header:
-            return jsonify({'error': 'Authorization header is missing', 'success': False}), 401
-        
-        # Extract bearer token
-        try:
-            parts = auth_header.split()
-            if len(parts) != 2 or parts[0].lower() != 'bearer':
-                return jsonify({
-                    'error': 'Invalid Authorization header format. Use: Bearer <token>',
-                    'success': False
-                }), 401
-            
-            token = parts[1]
-        except (IndexError, AttributeError):
-            return jsonify({'error': 'Invalid Authorization header format', 'success': False}), 401
-        
-        # Verify the Supabase token
-        try:
-            decoded_token = verify_access_token(token)
-            # Store user UID and email in Flask's g object for use in the route
-            g.user_uid = decoded_token['uid']
-            g.user_email = decoded_token.get('email', '')
-        except InvalidTokenError:
-            return jsonify({'error': 'Invalid token', 'success': False}), 401
-        except InvalidTokenError:
-            return jsonify({'error': 'Token has expired', 'success': False}), 401
-        except InvalidTokenError:
-            return jsonify({'error': 'Token has been revoked', 'success': False}), 401
-        except Exception as e:
-            app.logger.error(f'Token verification error: {str(e)}')
-            return jsonify({'error': 'Unauthorized', 'success': False}), 401
-        
-        # Token is valid, proceed with the request
-        return f(*args, **kwargs)
-    
-    return decorated_function
-
-
 # ═══════════════════════════════════════════════════════════════════════════════
 #  API ROUTES
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -541,22 +478,6 @@ def get_management_summary():
         return jsonify(success=False, error='Operational metrics are unavailable.'), 503
 
 
-def _dedup_evidence_text(text):
-    """Remove duplicate sentence segments from evidence text (fixes 2× storage bug)."""
-    if not text:
-        return text
-    # Split on double-newlines or long runs, deduplicate while preserving order
-    segments = re.split(r'(?<=\.)\s+|\n{2,}', text)
-    seen = set()
-    deduped = []
-    for seg in segments:
-        key = ' '.join(seg.split()).lower()
-        if key and key not in seen:
-            seen.add(key)
-            deduped.append(seg.strip())
-    return ' '.join(deduped) if deduped else text
-
-
 def _notify_experts_new_report(report_id, submitter_id, ai_verdict='WARNING'):
     """Creates a broadcast notification for all experts via staff_notifications."""
     try:
@@ -582,7 +503,6 @@ def _notify_experts_new_report(report_id, submitter_id, ai_verdict='WARNING'):
 
 
 @app.route('/api/user-role', methods=['GET'])
-@verify_supabase_token
 def get_user_role():
     try:
         uid = (request.args.get('uid') or '').strip()
@@ -639,7 +559,7 @@ def submit_report():
             'heuristics':  heuristics,
             'url':         data.get('url', ''),
             'user_id':     g.user_uid,
-            'source_identifier': (data.get('source_identifier') or data.get('sourceIdentifier') or 'Unknown suspect'),
+            'source_identifier': str(data.get('source_identifier') or data.get('sourceIdentifier') or '').strip()[:100] or 'Anonymous',
             'status':      'Unassigned',
             'created_at':  datetime.now(timezone.utc).isoformat(),
         }
@@ -663,10 +583,6 @@ def predict_scam_analysis(text):
     return nlp_engine.predict(text)
 
 
-def predict_scam_probability(text):
-    return predict_scam_analysis(text)['scam_probability']
-
-
 @app.route('/api/scan-conversation', methods=['POST'])
 def scan_conversation_target():
     from lib.scanners.conversation import scan_conversation
@@ -686,6 +602,8 @@ def scan_text():
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not isinstance(data.get('text'), str):
         return jsonify({'success': False, 'error': 'A text string is required'}), 400
+    if len(data['text']) > 50000:
+        return jsonify(success=False, error='Select a shorter passage (50,000 characters maximum).'), 400
     text = sanitize_scan_text(data['text'])
     if not text.strip():
         return jsonify({'success': False, 'error': 'No text provided'}), 400
@@ -723,6 +641,8 @@ def scan_text():
             gov_records={'is_flagged': black, 'severity': 'warning' if black else 'safe', 'display_text': result['reason']})
         result.update(success=True, scanned_at=datetime.now(timezone.utc).isoformat())
         return jsonify(result), 200
+    except TargetTooLongError as error:
+        return jsonify(success=False, error=str(error)), 400
     except (BridgeUnavailableError, RuntimeError):
         return jsonify({'success': False, 'error': 'Scanning service temporarily unavailable. Please try again.'}), 503
     except Exception:
@@ -788,45 +708,12 @@ def update_report_status():
         expert_notes = saved_report.get('expert_notes', '')
         expert_verdict = saved_report.get('expert_verdict', '')
 
-        # ── If Resolved/Reviewed: trigger notification + email + training corpus ─────
+        # ── If Resolved/Reviewed: trigger notification + email ─────
         if new_status in ('Resolved', 'Reviewed'):
             _trigger_resolution_notifications(report_id, uid, expert_notes)
             
-            # ── Add to training corpus if telemetry enabled ──────────────────
-            try:
-                # Check if auto telemetry is enabled
-                config_doc = db.table('system_config').record('global_settings').get()
-                telemetry_enabled = True  # Default ON
-                if config_doc.exists:
-                    telemetry_enabled = config_doc.to_dict().get('autoThreatTelemetry', True)
-                
-                if telemetry_enabled and expert_verdict:
-                    # Fetch report to get evidence field
-                    report_doc = db.table('scam_reports').record(report_id).get()
-                    if report_doc.exists:
-                        report_data = report_doc.to_dict()
-                        evidence = report_data.get('evidence', '')
-                        
-                        # Validate evidence
-                        if evidence and len(str(evidence).strip()) >= 5:
-                            # PII Redaction
-                            import re
-                            PHONE_REGEX = r'\b\d{11}\b'
-                            EMAIL_REGEX = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
-                            
-                            anonymized_text = str(evidence)
-                            anonymized_text = re.sub(PHONE_REGEX, '[PHONE_REDACTED]', anonymized_text)
-                            anonymized_text = re.sub(EMAIL_REGEX, '[EMAIL_REDACTED]', anonymized_text)
-                            
-                            # Save to training corpus (only 2 fields)
-                            db.table('training_corpus').insert({
-                                'anonymized_text': anonymized_text,
-                                'label': expert_verdict
-                            })
-                            app.logger.info(f'[Training Corpus] Added report {report_id} with label {expert_verdict}')
-            except Exception as corpus_err:
-                # Don't let corpus errors break the resolve flow
-                app.logger.error(f'[Training Corpus] Error adding report {report_id}: {str(corpus_err)}')
+            # Report submission/review is not consent to model-training reuse.
+            # Training contributions require a separate reviewed workflow.
 
         return jsonify({'success': True, 'report_id': report_id, 'status': new_status}), 200
 
@@ -876,7 +763,7 @@ def submit_scam_report():
             'heuristics':        data.get('heuristics', ''),
             'report_type':       report_type,
             'user_context':      data.get('user_context', ''),
-            'source_identifier': (data.get('source_identifier') or data.get('sourceIdentifier') or 'Unknown suspect'),
+            'source_identifier': str(data.get('source_identifier') or data.get('sourceIdentifier') or '').strip()[:100] or 'Anonymous',
             'priority':          priority,
             'user_id':           user_id,
             'user_email':        g.user_email,
@@ -974,7 +861,7 @@ def push_report():
             'matched_company':   data.get('matched_company') or None,
             'trigger_tokens':    list(data.get('trigger_tokens') or []),
             'user_context':      data.get('user_context', ''),
-            'source_identifier': (data.get('source_identifier') or data.get('sourceIdentifier') or 'Unknown suspect'),
+            'source_identifier': str(data.get('source_identifier') or data.get('sourceIdentifier') or '').strip()[:100] or 'Anonymous',
             'user_id':           user_id,
             'user_email':        expert_email if is_expert_override else g.user_email,
             'status':            requested_status if (is_expert_override and requested_status in ['Resolved', 'Under Investigation', 'Under Review', 'Reviewed', 'Investigating']) else 'Unassigned',
@@ -1018,6 +905,18 @@ def push_report():
             report['summary'] = str(conversation.get('summary') or '')[:5000]
             report['suspected_category'] = str(conversation.get('suspected_category') or 'Unspecified')[:100]
             report['evidence_items'] = [{key: item[key] for key in ('message_id', 'sender_id', 'message_number', 'participant_number', 'order', 'direction', 'text', 'support') if key in item} for item in evidence_items]
+            for original, item in zip(evidence_items, report['evidence_items']):
+                # Preserve only a valid timestamp and known channel, never DOM identity data.
+                sent_at = original.get('sent_at')
+                if isinstance(sent_at, str) and len(sent_at) <= 40:
+                    try:
+                        recorded = datetime.fromisoformat(sent_at.replace('Z', '+00:00'))
+                        if recorded.tzinfo: item['sent_at'] = recorded.isoformat()
+                    except ValueError:
+                        pass
+                channel = original.get('delivery_channel')
+                if channel in ('Chat message', 'Facebook Messenger', 'Page comment', 'Advertisement'):
+                    item['delivery_channel'] = channel
             for item in report['evidence_items']:
                 item['support'] = [{'name': str(s.get('name') or '')[:80], 'text': str(s.get('text') or '')[:12000]} for s in (item.get('support') or []) if isinstance(s, dict)]
             report['scan_coverage'] = {key: value for key, value in (conversation.get('coverage') or {}).items() if key in ('loaded', 'eligible', 'submitted', 'analyzed', 'outgoing', 'unknown', 'omitted', 'failed', 'text_omitted', 'context_used', 'history_used', 'context_count') and isinstance(value, (int, bool))}
@@ -1188,7 +1087,7 @@ def push_reports():
                 'matched_company':   item.get('matched_company') or None,
                 'trigger_tokens':    list(item.get('trigger_tokens') or []),
                 'user_context':      shared.get('user_context', ''),
-                'source_identifier': (shared.get('source_identifier') or 'Unknown suspect'),
+                'source_identifier': str(shared.get('source_identifier') or '').strip()[:100] or 'Anonymous',
                 'user_id':           user_id,
                 'user_email':        shared.get('user_email', ''),
                 'status':            'Unassigned',
@@ -1509,175 +1408,6 @@ def get_sec_whitelist():
         return jsonify({'success': False, 'error': 'Unable to load SEC whitelist'}), 500
 
 
-@app.route('/api/admin/training-corpus', methods=['GET'])
-def get_training_corpus():
-    """
-    Returns training corpus data for admin intelligence page.
-    Requires admin authentication.
-    Supports pagination with 'limit' and 'offset' query params.
-    """
-    try:
-        # Verify Supabase ID token
-        auth_header = request.headers.get('Authorization', '')
-        if not auth_header.startswith('Bearer '):
-            return jsonify({'success': False, 'error': 'Missing or invalid Authorization header'}), 401
-
-        id_token = auth_header.split(' ', 1)[1]
-        decoded_token = verify_access_token(id_token)
-        uid = decoded_token['uid']
-
-        # Verify user is admin
-        user_doc = db.table('users').record(uid).get()
-        if not user_doc.exists or user_doc.to_dict().get('role') != 'admin':
-            return jsonify({'success': False, 'error': 'Admin access required'}), 403
-
-        # THROTTLED: Get pagination params with reduced limit for Supabase quota mitigation
-        limit = min(20, max(1, int(request.args.get('limit', 20))))  # THROTTLED: Cap at 50 (was 1000)
-        cursor = request.args.get('cursor', None)  # Use cursor-based pagination instead of offset
-
-        # Fetch training corpus from PostgreSQL with throttled limit
-        corpus_ref = db.table('training_corpus')
-        query = corpus_ref.sort('created_at', direction='DESCENDING').limit(limit)
-
-        # Apply cursor-based pagination for better performance
-        if cursor:
-            cursor_doc = corpus_ref.record(cursor).get()
-            if cursor_doc.exists:
-                query = query.after(cursor_doc)
-
-        docs = list(query.all_rows())  # Convert to list for pagination metadata
-
-        corpus = []
-        for doc in docs:
-            data = doc.to_dict()
-            corpus.append({
-                'anonymized_text': data.get('anonymized_text', ''),
-                'classification': data.get('classification') or data.get('label', ''),
-                'platform': data.get('platform', ''),
-                'expert_notes': data.get('expert_notes', ''),
-                'date': data.get('created_at', ''),
-                'created_at': data.get('created_at', ''),
-                'report_id': data.get('report_id', '')
-            })
-
-        # Return with pagination metadata for frontend lazy-loading
-        return jsonify({
-            'success': True,
-            'corpus': corpus,
-            'pagination': {
-                'limit': limit,
-                'has_more': len(docs) == limit,
-                'next_cursor': docs[-1].id if len(docs) == limit else None
-            },
-            'count': len(corpus)
-        }), 200
-
-    except Exception as e:
-        app.logger.error(f'[Training Corpus API] Error: {str(e)}')
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@app.route('/api/admin/migrate-historical-data', methods=['POST'])
-def migrate_historical_data():
-    """
-    Migrates resolved reports to training_corpus collection.
-    Extracts text, masks PII (phones/emails), uses expert_verdict as classification.
-    Prevents duplicates by checking if report_id already exists in training_corpus.
-    Requires admin authentication.
-    """
-    try:
-        # Verify Supabase ID token
-        auth_header = request.headers.get('Authorization', '')
-        if not auth_header.startswith('Bearer '):
-            return jsonify({'success': False, 'error': 'Missing or invalid Authorization header'}), 401
-
-        id_token = auth_header.split(' ', 1)[1]
-        decoded_token = verify_access_token(id_token)
-        uid = decoded_token['uid']
-
-        # Verify user is admin
-        user_doc = db.table('users').record(uid).get()
-        if not user_doc.exists or user_doc.to_dict().get('role') != 'admin':
-            return jsonify({'success': False, 'error': 'Admin access required'}), 403
-
-        # Import regex patterns for PII masking
-        import re
-
-        # Regex patterns for PII detection
-        PHONE_REGEX = r'\b\d{11}\b'
-        EMAIL_REGEX = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
-
-        def mask_pii(text):
-            """Mask phone numbers and emails in text."""
-            if not text:
-                return text
-            # Mask phone numbers (11 digits)
-            text = re.sub(PHONE_REGEX, '[PHONE REDACTED]', text)
-            # Mask emails
-            text = re.sub(EMAIL_REGEX, '[EMAIL REDACTED]', text)
-            return text
-
-        # Query resolved reports
-        reports_ref = db.table('scam_reports')
-        # Get reports with status 'Resolved' or 'Reviewed' that have expert_verdict
-        resolved_query = reports_ref.filter('status', 'in', ['Resolved', 'Reviewed']).all_rows()
-
-        migrated_count = 0
-        skipped_count = 0
-        error_count = 0
-        corpus_ref = db.table('training_corpus')
-
-        for doc in resolved_query:
-            try:
-                report_data = doc.to_dict()
-                
-                # Extract ONLY the evidence field (raw scam text from user)
-                evidence = report_data.get('evidence', '')
-                
-                # Validate evidence - skip if missing, null, or too short
-                if not evidence or len(str(evidence).strip()) < 5:
-                    skipped_count += 1
-                    continue
-
-                # Mask PII (phones and emails)
-                anonymized_text = mask_pii(str(evidence))
-
-                # Get classification from expert_verdict
-                classification = report_data.get('expert_verdict', '')
-                if not classification:
-                    skipped_count += 1
-                    continue
-
-                # Create training corpus document (ONLY 2 fields as requested)
-                corpus_doc = {
-                    'anonymized_text': anonymized_text,
-                    'classification': classification,
-                    'created_at': datetime.now(timezone.utc).isoformat()
-                }
-
-                # Save to training_corpus
-                corpus_ref.insert(corpus_doc)
-                migrated_count += 1
-
-            except Exception as doc_error:
-                app.logger.error(f'[Migration] Error processing report {doc.id}: {str(doc_error)}')
-                error_count += 1
-
-        app.logger.info(f'[Migration] Completed: {migrated_count} migrated, {skipped_count} skipped, {error_count} errors')
-
-        return jsonify({
-            'success': True,
-            'migrated': migrated_count,
-            'skipped': skipped_count,
-            'errors': error_count,
-            'message': f'Successfully migrated {migrated_count} reports to training corpus.'
-        }), 200
-
-    except Exception as e:
-        app.logger.error(f'[Migration API] Error: {str(e)}')
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
 @app.route('/api/admin/sync-sec-watchlist', methods=['POST'])
 def sync_sec_watchlist():
     """Compatibility alias for the real SEC/DTI collector."""
@@ -1754,7 +1484,6 @@ def notify_user_of_expert_review(report_id, user_id):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 from flask import make_response
-import re
 
 # Helper functions for date formatting
 def format_date_readable(iso_string):
@@ -1878,7 +1607,7 @@ def delete_user_account():
     4. Delete user from Supabase Auth
     5. Return success response
     
-    Preserves: scanned_text/evidence, status, platform, expert_verdict for threat corpus
+    Preserves: scanned_text/evidence, status, platform, expert_verdict for incident review
     """
     # Authenticate user
     auth_header = request.headers.get('Authorization', '')
@@ -1910,7 +1639,7 @@ def delete_user_account():
                     'user_id': None,
                     'user_email': 'anonymous',
                     # Preserve: evidence/scanned_text, status, platform (url), expert_verdict
-                    # Preserve: risk_score, heuristics, ai_verdict for threat corpus
+                    # Preserve: risk_score, heuristics, ai_verdict for incident review
                     'anonymized_at': datetime.now(timezone.utc).isoformat(),
                     'anonymization_reason': 'user_account_deletion'
                 })
@@ -2100,20 +1829,9 @@ def generate_executive_report():
 # ── Cache Metrics API ─────────────────────────────────────────────────────────────
 
 @app.route('/api/admin/cache-metrics', methods=['GET'])
-@verify_supabase_token
 def get_cache_metrics_endpoint():
     """Return cache performance metrics for monitoring optimization effectiveness."""
     try:
-        # Verify admin role
-        user_doc = db.table('users').record(g.user_uid).get()
-        if not user_doc.exists:
-            return jsonify({'error': 'User not found'}), 404
-        
-        data = user_doc.to_dict() or {}
-        role = str(data.get('role') or 'user').strip().lower()
-        if role != 'admin':
-            return jsonify({'error': 'Admin access required'}), 403
-        
         metrics = get_cache_metrics()
         return jsonify({
             'success': True,
@@ -2125,20 +1843,9 @@ def get_cache_metrics_endpoint():
         return jsonify({'error': f'Failed to retrieve metrics: {str(e)}'}), 500
 
 @app.route('/api/admin/cache-metrics/reset', methods=['POST'])
-@verify_supabase_token
 def reset_cache_metrics_endpoint():
     """Reset cache performance metrics."""
     try:
-        # Verify admin role
-        user_doc = db.table('users').record(g.user_uid).get()
-        if not user_doc.exists:
-            return jsonify({'error': 'User not found'}), 404
-        
-        data = user_doc.to_dict() or {}
-        role = str(data.get('role') or 'user').strip().lower()
-        if role != 'admin':
-            return jsonify({'error': 'Admin access required'}), 403
-        
         reset_cache_metrics()
         return jsonify({
             'success': True,

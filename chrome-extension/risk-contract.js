@@ -18,7 +18,12 @@
   function warning(data) {
     return data?.model_warning === true || data?.nlp_analysis?.is_scam === true || data?.ai_scan?.status === 'SUSPICIOUS';
   }
+  function usable(data) {
+    return data?.success !== false && score(data) !== null && level(data) !== 'UNAVAILABLE' &&
+      (!data?.conversation?.coverage || data.conversation.coverage.analyzed > 0);
+  }
   function status(data) {
+    if (!usable(data)) return 'unavailable';
     if (['safe', 'warning', 'critical'].includes(data?.display_status)) return data.display_status;
     // Compatibility with older cached results: still use their supplied level, never the score.
     const band = level(data);
@@ -45,5 +50,5 @@
       model_warning_scope: flagged && !warning(worst) ? 'other_chat_message' : 'selected_message',
       model_warning_message: flagged?.model_warning_message || flagged?.ai_scan?.warning_message || null });
   }
-  globalThis.SuriinRisk = { score, level, warning, status, normalize, presentation, aggregate };
+  globalThis.SuriinRisk = { score, level, warning, usable, status, normalize, presentation, aggregate };
 })();

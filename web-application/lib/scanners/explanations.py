@@ -6,7 +6,10 @@ RULES = [
     ('advance_fee', 'Payment required before a prize',
      r'\b(?:pay|send|deposit|transfer)\b[^.!?\n]{0,100}\b(?:fee|payment|deposit)\b[^.!?\n]{0,100}\b(?:prize|winnings|reward)\b'),
     ('credential_request', 'Request for private sign-in details',
-     r'\b(?:send|enter|share|provide|submit|ibigay|ilagay|ipadala)\b[^.!?\n]{0,65}\b(?:otp|password|pin|one.time password|login code)\b'),
+     r'\b(?:(?:send|enter|share|provide|submit|ibigay|ilagay|ipadala|ipasa|ihatag)\b[^.!?\n]{0,65}?'
+     r'|(?:kailangan (?:ko|namin) (?:ang|yung|iyong)|kinahanglan (?:nako|namo) (?:ang |sa )?imong|'
+     r'(?:i|we) need your)\s+)'
+     r'(?:otp|password|pin|one[- ]time (?:password|code)|(?:login|sign[- ]in|verification|validation|authentication) code)\b'),
     ('guaranteed_return', 'Promise of guaranteed investment returns',
      r'\b(?:invest|deposit|investment)\b[^.!?\n]{0,140}\bguaranteed\b[^.!?\n]{0,50}(?:\b(?:profit|return|income|daily)\w*\b)?'),
     ('urgency', 'Pressure to act quickly',
@@ -37,6 +40,19 @@ def extract_indicators(text):
             prefix = text[max(0, match.start() - 45):match.start()]
             if re.search(r"\b(?:do not|don't|never|huwag|no need to|not required to)\s*$", prefix, re.I):
                 continue
+            if name == 'credential_request':
+                # Limit negation to the current clause so an earlier safety reminder
+                # cannot suppress a separate request in the next sentence.
+                clause = re.split(r'[.!?;\n]', text[:match.start()])[-1]
+                if re.search(r"\b(?:hindi|di|dili|wala|ayaw|huwag|wag|do not|don['’]t|never)"
+                             r"(?:\s+(?:mong?|kang?|ninyo|ninyong|gyud|jud|ever|to)){0,3}\s*$",
+                             clause, re.I):
+                    continue
+                if re.search(r"\b(?:said|sabi|niingon|example|halimbawa|pananglitan|babala|warning)"
+                             r"[^.!?;\n]{0,50}[:“\"']\s*$", clause, re.I):
+                    continue
+                if re.search(r"\b(?:my own|for myself)\b", match.group(), re.I):
+                    continue
             indicators.append({'name': name, 'label': label, 'text': match.group(),
                                'start': match.start(), 'end': match.end(), 'source': 'text_rule'})
             break

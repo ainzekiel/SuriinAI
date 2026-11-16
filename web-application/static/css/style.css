@@ -4792,3 +4792,64 @@ dialog.pdf-preview-overlay:not([open]) { display:none; }
  .pdf-preview-header__title {flex-basis:100%;}
  .pdf-preview-header__btn {white-space:nowrap;}
 }
+.account-info { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
+.account-info h3 { grid-column:1/-1; }
+.account-info__item { display:flex; flex-direction:column; align-items:stretch; gap:6px; }
+.account-info output.form-input { display:block; width:100%; color:var(--clr-text-secondary); background:var(--clr-bg-input); cursor:default; overflow-wrap:anywhere; }
+
+.analytics-report-dialog {margin:auto;width:min(800px,94vw);max-height:88vh;overflow:auto;padding:24px;background:var(--clr-bg-card);color:var(--clr-text-primary);border:1px solid var(--clr-border);border-radius:14px;}
+.analytics-report-dialog::backdrop {background:#0009;}
+.chart-notes {margin-top:16px;font-size:13px;line-height:1.6;}
+.chart-notes ul {display:flex;flex-wrap:wrap;gap:8px 24px;padding-left:18px;}
+
+.case-review-actions details { margin-top:14px; padding:12px; border:1px solid var(--clr-border); border-radius:8px; }
+.case-review-actions summary { cursor:pointer; font-weight:600; }
+.case-review-actions label { display:grid; gap:6px; margin:12px 0; }
+.case-review-actions select { background:var(--clr-bg-secondary); color:var(--clr-text-primary); padding:8px; }
+
+#verdict-toggle-group {flex-wrap:wrap;}
+#verdict-toggle-group .verdict-toggle {flex:1 1 95px; border-radius:24px;}
+.verdict-toggle.active[data-verdict="Dismissed"] {background:var(--clr-text-secondary); color:var(--clr-bg-primary);}
+.case-review-actions[hidden] {display:none!important;}
+.case-review-actions section {margin:16px 0; padding:16px; border:1px solid var(--clr-border); border-radius:10px;}
+.case-review-actions section button {margin:6px 8px 0 0;}
+#case-review-actions:not(:empty) {margin-inline:8px;}
+
+.case-request-status {
+  display:grid;
+  gap:3px;
+  padding:10px 14px;
+  border:1px solid var(--clr-border);
+  border-inline-start:3px solid var(--clr-accent);
+  border-radius:8px;
+  background:var(--clr-bg-secondary);
+  color:var(--clr-text-primary);
+}
+.case-request-status span, #review-modal .text-muted, #review-modal .case-review-actions section > p {
+  color:var(--clr-text-secondary);
+}
+dialog.case-action-dialog {
+  inset:0;
+  margin:auto;
+  padding:20px;
+  width:min(460px, calc(100vw - 32px));
+  max-height:85dvh;
+  overflow:auto;
+  border:1px solid var(--clr-border);
+  border-radius:12px;
+  background:var(--clr-bg-secondary);
+  color:var(--clr-text-primary);
+}
+.case-action-dialog::backdrop {background:rgb(0 0 0 / .58);}
+.case-review-actions .case-action-dialog section {margin:0;padding:0;border:0;}
+.case-action-dialog textarea,.case-review-actions select {width:100%;}
+
+.case-review-actions .case-request-status {display:inline-flex;align-items:center;margin:0;padding:4px 10px;border:1px solid var(--clr-border);border-radius:999px;font-size:var(--font-xs);font-weight:600;line-height:1.4;}
+#review-modal .verdict-template-help,#review-modal .case-review-actions section > .verdict-template-help {font:inherit;font-size:.875rem;line-height:1.5;color:var(--clr-text-primary);margin:6px 0 10px;opacity:1;}
+.workflow-buttons {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.case-review-actions section .workflow-buttons button,.expert-release-dialog .workflow-buttons button {font-family:inherit;font-size:var(--font-sm);margin:0;padding:8px 14px;}
+.case-action-dialog,.expert-release-dialog {font-family:inherit;font-size:var(--font-sm);}
+.case-action-dialog h3,.expert-release-dialog h2 {font-size:1.125rem;font-weight:600;}
+.case-review-actions textarea,.case-review-actions select,.expert-release-dialog textarea,.expert-release-dialog select {font:inherit;}
+.workflow-feedback:empty,.workflow-buttons:empty {display:none;}
+#expert-release-dialog .workflow-feedback:not(:empty),.case-review-actions section > .workflow-feedback:not(:empty) {margin:8px 0;padding:8px 12px;color:var(--clr-text-primary);font-size:var(--font-sm);border-inline-start:3px solid #dc3545;background:rgba(220,53,69,.12);border-radius:4px;}

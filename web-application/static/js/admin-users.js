@@ -931,7 +931,7 @@ async function submitProvisionExpert() {
       document.getElementById('provision-error').textContent = 'Authentication required. Please sign in again.';
       document.getElementById('provision-error').style.display = 'block';
       submitBtn.disabled = false;
-      btnText.textContent = 'Generate Account';
+      btnText.textContent = 'Create Account';
       spinner.style.display = 'none';
       return;
     }
@@ -973,7 +973,7 @@ async function submitProvisionExpert() {
     document.getElementById('provision-error').style.display = 'block';
   } finally {
     submitBtn.disabled = false;
-    btnText.textContent = 'Generate Account';
+    btnText.textContent = 'Create Account';
     spinner.style.display = 'none';
   }
 }

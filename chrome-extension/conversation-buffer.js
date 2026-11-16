@@ -2,7 +2,7 @@
 (() => {
   const defaults = Object.freeze({ messages: 50, conversations: 5, ttl: 30 * 60 * 1000,
     preceding: 8, debounce: 600, maxWait: 2000, experimental: false, senderContext: true,
-    pipeline: 'conversation-v1:xlmr_int8_linear_v2_retuned_deploy' });
+    pipeline: 'conversation-v1:xlmr_v7_seed42' });
   const hash = value => {
     let h = 2166136261;
     for (const c of value) h = Math.imul(h ^ c.charCodeAt(0), 16777619);

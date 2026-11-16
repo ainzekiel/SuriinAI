@@ -174,8 +174,17 @@
             <option value="SUSPEND_USER">Suspend User</option>
             <option value="REACTIVATE_USER">Reactivate User</option>
             <option value="ROLE_CHANGE">Role Change</option>
-            <option value="RELEASE_ASSIGNMENT">Assignment released</option><option value="ASSIGNMENT_CLAIMED">Assignment claimed</option><option value="CASE_STATUS_CHANGED">Case status changed</option>
-            <option value="CLAIM_REPORT">Claim Report</option>
+            <option value="ASSIGNMENT_CLAIMED">Claim report</option>
+<option value="RELEASE_ASSIGNMENT">Release case</option>
+<option value="CASE_STATUS_CHANGED">Change case status</option>
+<option value="CASE_DISMISS">Dismiss case</option>
+<option value="CASE_REQUEST">Reopen case request</option>
+<option value="CASE_REOPEN">Reopen case</option>
+<option value="CASE_DECLINE">Reject reopen request</option>
+<option value="CASE_RELEASE_REQUEST">Release case request</option>
+<option value="CASE_RELEASE_APPROVE">Approve release request</option>
+<option value="CASE_RELEASE_DECLINE">Reject release request</option>
+<option value="REVIEW_REPORT">Review report</option>
             <option value="RESOLVE_REPORT">Resolve Report</option>
           </select>
         </div>
@@ -185,6 +194,7 @@
           <div class="reports-header">
             <h2 class="reports-header__title">System Activity Log</h2>
             <div style="display: flex; align-items: center; gap: var(--space-md);">
+              {% if request.args.get("target") or request.args.get("event") %}<a href="/admin-audit-logs">View all events</a>{% endif %}
               <span class="reports-header__count" id="audit-count">0 entries</span>
               <!-- Export Button inside table header -->
               <button class="btn btn--ghost btn--sm" id="btn-export-pdf" style="display: flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,0.2);">
@@ -318,6 +328,7 @@
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
+  <script src="/static/js/case-review.js"></script>
   <script src="/static/js/admin-audit-logs.js"></script>
   <script src="/static/js/pdf-preview.js"></script>
 </body>

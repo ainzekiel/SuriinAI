@@ -86,3 +86,17 @@ html[data-theme="light"] .notification-dropdown { box-shadow: var(--shadow-lg); 
 .header-brand__icon:has(.suriin-brand-mark),.login-brand__icon:has(.suriin-brand-mark),.privacy-brand-icon:has(.suriin-brand-mark) {background:none;box-shadow:none;}
 .login-brand__icon .suriin-brand-mark {width:100%;height:100%;}
 .auth-story__brand .suriin-brand-mark {width:32px;height:32px;}
+
+#settings-gender, .expert-analytics select,
+#settings-gender option, .expert-analytics select option {
+  color-scheme: dark;
+  background-color: var(--clr-bg-secondary);
+  color: var(--clr-text-primary);
+}
+:root[data-theme="light"] #settings-gender, :root[data-theme="light"] .expert-analytics select,
+:root[data-theme="light"] option { color-scheme: light; }
+nav[aria-label="Report pages"] { display:flex; gap:16px; align-items:center; justify-content:center; padding:16px; }
+#ea-reports td, #admin-report-rows td { padding:12px 16px; }
+.chart-notes ul[id^="ea-counts"], .analytics-counts { display:flex; flex-wrap:wrap; gap:8px; list-style:none; padding:0; }
+.analytics-counts h3 { flex-basis:100%; }
+.chart-notes ul[id^="ea-counts"] li, .analytics-counts p { margin:0; padding:5px 10px; border:1px solid var(--clr-border); border-radius:8px; color:var(--clr-text-primary); background:var(--clr-bg-secondary); font-variant-numeric:tabular-nums; }
