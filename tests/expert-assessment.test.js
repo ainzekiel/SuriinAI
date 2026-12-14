@@ -35,3 +35,8 @@ test('empty, failed and completed checks remain distinct in active and resolved 
     api.render(r);assert.match(text(),/No suspicious link patterns found/);assert.doesNotMatch(text(),/No links to check/);
   }
 });
+
+test('pending release and unverified model predictions are explained in the case assessment',()=>{
+ const {api,text}=fixture();api.render({id:'case',release_request:'request',scan_snapshot:{version:1,final_risk_score:95,risk_level:'CRITICAL',scam_type:'prize_advance_fee',checks:{message:{status:'completed'}},model_warning:true,nlp_analysis:{explanation:'The available wording does not confirm a specific scam category or tactic.'},techniques:[{name:'urgency'}]}});
+ assert.match(text(),/Release request pending/);assert.match(text(),/waiting for administrator approval/);assert.match(text(),/unverified model suggestions/);assert.match(text(),/Model-suggested category \(unverified\)/);
+});

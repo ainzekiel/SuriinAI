@@ -33,8 +33,8 @@ const ALARM_WATCHLIST_REFRESH = 'suriin_watchlist_refresh';
 const SCAN_INTERVAL_MINUTES = 1;
 const NOTIF_CHECK_INTERVAL_MINUTES = 1;
 const WATCHLIST_REFRESH_INTERVAL_HOURS = 6;
-const API_ENDPOINT = 'http://127.0.0.1:5000/api/scan-text';
-const FLASK_API_URL = 'http://127.0.0.1:5000';
+const FLASK_API_URL = SuriinWebOrigins[0];
+const API_ENDPOINT = FLASK_API_URL + '/api/scan-text';
 const STORAGE_KEY_AUTO_SCAN = 'suriin_auto_scan_enabled';
 const STORAGE_KEY_WATCHLIST_CACHE = 'suriin_watchlist_cache';
 const WATCHLIST_CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours in milliseconds
@@ -169,7 +169,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     console.log('[SuriinAI BG] Extension installed for the first time.');
     await chrome.storage.local.set({ [STORAGE_KEY_AUTO_SCAN]: false });
     await chrome.storage.local.set({ 'isAuthenticated': false });
-    chrome.tabs.create({ url: 'http://127.0.0.1:5000/' });
+    chrome.tabs.create({ url: FLASK_API_URL + '/' });
   }
 
   if (details.reason === 'update') {
@@ -213,14 +213,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse(data[key] || {success:false,status:'pending'}); break;
       }
 
+      case 'SCAN_MANUAL_TARGET':
       case 'SCAN_CONVERSATION_TARGET': {
-        const state = await chrome.storage.local.get([STORAGE_KEY_AUTO_SCAN,'suriin_user_role']);
-        if (state.suriin_user_role === 'admin' || !state[STORAGE_KEY_AUTO_SCAN] || !sender.tab) {
+        const state = await chrome.storage.local.get([STORAGE_KEY_AUTO_SCAN,'suriin_user_role','suriin_id_token']);
+        if (state.suriin_user_role === 'admin' || (message.action === 'SCAN_CONVERSATION_TARGET' && !state[STORAGE_KEY_AUTO_SCAN]) || !sender.tab) {
           sendResponse({ success: false, error: 'Automatic scanning is disabled' });
           break;
         }
         const response = await fetch(`${FLASK_API_URL}/api/scan-conversation`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json',
+            ...(state.suriin_id_token ? {Authorization: 'Bearer ' + state.suriin_id_token} : {}) },
           body: JSON.stringify(message.snapshot), signal: AbortSignal.timeout(30000)
         });
         sendResponse(await response.json());
@@ -269,10 +271,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         break;
 
-      // ── MARK_NOTIFICATION_READ: Set isRead=true on a single notification ──
+      // ── MARK_NOTIFICATION_READ: Update a single notification receipt ──
       case 'MARK_NOTIFICATION_READ':
         try {
-          await markNotificationRead(message.notificationId);
+          await markNotificationRead(message.notificationId, false, message.read !== false);
           // Immediately refresh badge count
           await pollNotificationBadge();
           sendResponse({ success: true });
@@ -529,7 +531,7 @@ async function submitBulkReportToBackend(data) {
       ai_verdict:        String(data.aiVerdict || data.reportType || 'WARNING').toUpperCase(),
       threat_severity:   _ts === 'High' || _ts === 'HIGH' ? 'HIGH' : 'MEDIUM',
       user_context:      data.userContext || '',
-      source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Unknown suspect',
+      source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Anonymous',
       user_id:           stored.suriin_user_uid,
       user_email:        stored.suriin_user_email || ''
     },
@@ -607,7 +609,7 @@ async function submitReportToBackend(data) {
     matched_company:   data.matchedCompany || null,
     trigger_tokens:    Array.isArray(data.triggerTokens) ? data.triggerTokens : [],
     user_context:      data.userContext || '',
-    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Unknown suspect',
+    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Anonymous',
     user_id:           stored.suriin_user_uid,
     user_email:        stored.suriin_user_email || ''
   };
@@ -699,14 +701,14 @@ async function checkNotifications() {
 
 // ── MARK NOTIFICATION READ ────────────────────────────────────────────────────
 
-async function markNotificationRead(notificationId, all = false) {
+async function markNotificationRead(notificationId, all = false, read = true) {
   if (!notificationId && !all) return;
   const stored = await chrome.storage.local.get(['suriin_id_token']);
   const token = stored.suriin_id_token;
   if (!token) throw new Error('Authentication required');
   const res = await fetch(`${FLASK_API_URL}/api/notifications/mark-read`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ notification_id: notificationId, all }), signal: AbortSignal.timeout(30000)
+    body: JSON.stringify({ notification_id: notificationId, all, read }), signal: AbortSignal.timeout(30000)
   });
   if (!res.ok) throw new Error(`Notification update failed: ${res.status}`);
 }
@@ -871,7 +873,7 @@ async function submitExpertConfirmedReport(data) {
     risk_score:   data.riskScore || 0,
     heuristics:   data.riskMessage || '',
     user_context: 'Internal Expert Discovery',
-    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Unknown suspect',
+    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Anonymous',
     user_id:      stored.suriin_user_uid,
     user_email:   stored.suriin_user_email || '',
     // Expert-specific fields
@@ -942,7 +944,7 @@ async function submitExpertVerifiedSafeReport(data) {
     risk_score:   data.riskScore || 0,
     heuristics:   data.riskMessage || '',
     user_context: 'Internal Expert Discovery',
-    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Unknown suspect',
+    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Anonymous',
     user_id:      stored.suriin_user_uid,
     user_email:   stored.suriin_user_email || '',
     status:       'Reviewed',
@@ -1011,7 +1013,7 @@ async function submitExpertInvestigation(data) {
     risk_score:   data.riskScore || 0,
     heuristics:   data.riskMessage || '',
     user_context: 'Internal Expert Discovery',
-    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Unknown suspect',
+    source_identifier: (data.sourceIdentifier && String(data.sourceIdentifier).trim()) || 'Anonymous',
     user_id:      stored.suriin_user_uid,
     user_email:   stored.suriin_user_email || '',
     // Expert investigation fields

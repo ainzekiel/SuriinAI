@@ -10,6 +10,7 @@ test('agreement excludes unknown verdicts and counts scam and safe agreements',(
   {status:'Reviewed',ai_verdict:'WARNING',expert_verdict:'Confirmed Threat'},
   {status:'Resolved',ai_verdict:'SAFE',expert_verdict:'Verified Safe'},
   {status:'Dismissed',ai_verdict:'CRITICAL',expert_verdict:'Verified Safe'},
+  {status:'Resolved',ai_verdict:'CRITICAL',expert_verdict:'Verified Safe'},
   {status:'Resolved',risk_score:1,expert_verdict:'Confirmed Threat'},
   {status:'Resolved',ai_verdict:'SAFE',expert_verdict:'Awaiting review'}
  ]);assert.equal(a.eligible,3);assert.equal(a.agreed,2);assert.equal(a.changes,1);assert.equal(a.percent,66.7);
@@ -47,4 +48,36 @@ test('admin scanner starts and relay paths have role guards',()=>{
  assert.match(background,/case 'START_AUTO_SCAN':[\s\S]{0,180}suriin_user_role === 'admin'/);
  assert.match(background,/case 'SCAN_CONVERSATION_TARGET':[\s\S]{0,250}suriin_user_role === 'admin'/);
  assert.match(content,/async function startAutoScanObserver\(\)[\s\S]{0,220}suriin_user_role === 'admin'/);
+});
+
+test('overview renders paged counts and cases before registry status and handles failed reports',async()=>{
+ const elements={},el=()=>({append(){},replaceChildren(){}}),get=id=>elements[id]??=el();
+ let finish,fail=false,cases;
+ const pending=new Promise(resolve=>{finish=resolve});
+ const reports=[{id:'1',status:'Pending'},{id:'2',status:'Resolved'}];
+ const window={addEventListener(){},SuriinAdminMetrics:metrics(),CaseReview:{auditEvents:()=>[]},
+   SuriinOversight:{update(rows){cases=rows}},
+   __suriinRecords:{table(){return {sort(){return this},limit(){return this},get:async()=>({docs:[]})}}},
+   __suriinSupabase:{auth:{getSession:async()=>({data:{session:{access_token:'mock'}}})},
+     from(table){return {select(fields){assert.ok(!fields.includes('*'));return this},order(){return this},limit(){return this},
+       gt(key,id){this.cursor=id;return this},then(resolve){
+         if(table==='users')return resolve({data:[],count:0});
+         if(fail)return resolve({error:{code:'offline'}});
+         resolve({data:reports.filter(r=>r.id>(this.cursor||'')).slice(0,1),count:2});
+       }}}}};
+ const ctx=vm.createContext({window,document:{getElementById:get,createElement:el,querySelectorAll:()=>[]},AbortSignal,fetch:()=>pending});
+ vm.runInContext(read('web-application/static/js/admin-dashboard.js'),ctx);
+ const loading=ctx.loadAdminOverview();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(get('stat-total-reports').textContent,2);
+ assert.equal(get('stat-unassigned-reports').textContent,1);
+ assert.equal(cases.length,2);
+ finish({ok:true,json:async()=>({job:null})});
+ await loading;
+ assert.equal(get('admin-overview-refresh').disabled,false);
+ assert.doesNotMatch(get('admin-overview-updated').textContent,/unavailable/);
+ fail=true;
+ await ctx.loadAdminOverview();
+ assert.equal(get('stat-total-reports').textContent,'Unavailable');
+ assert.equal(cases,null);
 });

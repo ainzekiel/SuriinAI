@@ -57,7 +57,8 @@ def _work(job_id, selected, pages, actor):
     global _job
     try:
         results = run_sources(selected, pages)
-        status = 'partial' if any(r['status'] in ('partial', 'failed') or r['warnings'] for r in results) else 'completed'
+        status = ('failed' if results and all(r['status'] == 'failed' for r in results) else
+                  'partial' if any(r['status'] in ('partial', 'failed') or r['warnings'] for r in results) else 'completed')
         update = {'status': status, 'results': results}
     except Exception as error:
         update = {'status': 'failed', 'error': str(error)}
@@ -75,7 +76,11 @@ def _work(job_id, selected, pages, actor):
 @intelligence_api.post('/api/v1/admin/scrapers/run')
 def start_scrapers():
     global _job
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if body is None:
+        body = {}
+    if not isinstance(body, dict):
+        return jsonify(error='Provide a JSON object with sources and max_pages.'), 400
     selected = body.get('sources', ['SEC', 'DTI'])
     if not isinstance(selected, list) or not selected or any(s not in ('SEC', 'DTI') for s in selected):
         return jsonify(error='sources must contain SEC and/or DTI'), 400

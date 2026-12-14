@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{{ 'Activate staff account' if staff else 'Confirm registration' }} | Suriin AI</title>
+  <script src="/static/js/theme.js"></script>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/auth-layout.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
+</head>
+<body class="auth-page">
+<main class="login-wrapper">
+  <div class="auth-shell">
+    <div class="auth-theme-control" data-theme-host></div>
+    <aside class="auth-story" aria-label="Suriin AI">
+      <a class="auth-story__brand" href="/login"><img src="/static/brand/suriin-ai-128.png" width="36" height="36" alt=""> Suriin AI</a>
+      <div class="auth-story__content">
+        <h2>A second look.<br><span>A safer decision.</span></h2>
+        <p class="auth-story__intro">Spot warning signs in suspicious messages and links before you take the next step.</p>
+      </div>
+    </aside>
+    <section class="login-card" aria-labelledby="title">
+      <div class="auth-form-panel">
+        <header class="login-brand">
+          <p class="auth-eyebrow">{{ 'Staff sign-in' if staff else 'Email verification' }}</p>
+          <h1 class="login-brand__title" id="title">{{ 'Activate your staff account' if staff else 'Create your password' }}</h1>
+          <p>{{ 'Choose a different password to complete first-time sign-in and open your dashboard.' if staff else 'Choose a password to verify your email and finish creating your Suriin AI account.' }}</p>
+        </header>
+        {% if error %}<p class="login-error visible" role="alert">{{ error }}</p>{% endif %}
+        <form method="post" action="{{ '/auth/activate-expert' if staff else '/auth/confirm-signup' }}" class="login-form">
+          {% if not staff %}
+          <input type="hidden" name="token" value="{{ token|default('') }}">
+          {% endif %}
+          {% set fields = [('password', 'New password'), ('confirm', 'Confirm new password')] if staff else [('password', 'Password'), ('confirm', 'Confirm password')] %}
+          {% for field, label in fields %}
+          <div class="form-group">
+            <label for="{{ field }}">{{ label }}</label>
+            <div class="password-field">
+              <input class="form-input" id="{{ field }}" name="{{ field }}" type="password" autocomplete="{{ 'one-time-code' if field == 'temporary' else 'new-password' }}" required
+                     {% if field == 'password' %}aria-describedby="requirements"{% endif %}>
+              <button class="password-toggle" type="button" hidden aria-controls="{{ field }}" aria-label="Show {{ label|lower }}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                  <path class="eye-slash" d="M3 3l18 18" visibility="hidden"/>
+                </svg>
+              </button>
+            </div>
+            {% if field == 'password' %}
+            <small id="requirements">Use uppercase and lowercase letters, a number, and a symbol. Use at least 8 characters for an ASCII password (8–72 bytes total).</small>
+            <meter id="strength" min="0" max="5" low="3" high="5" optimum="5" value="0" aria-label="Password strength" style="width:100%"></meter>
+            <small id="strength-text" role="status"></small>
+            {% endif %}
+          </div>
+          {% endfor %}
+          <button class="btn btn--primary btn--full" type="submit">{{ 'Change password and activate account' if staff else 'Verify email and create account' }}</button>
+        </form>
+        <p id="setup-status" role="status"></p>
+        <p class="auth-policy"><a href="/login">Back to sign in</a></p>
+      </div>
+    </section>
+  </div>
+</main>
+{% if staff %}
+<script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
+<script src="/static/js/supabase-runtime.js"></script>
+<script>
+document.querySelector('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  const status = document.getElementById('setup-status');
+  try {
+    const response = await fetch(form.action, {method: 'POST', body: new FormData(form)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Account activation could not be completed.');
+    const {email} = result;
+    const password = form.elements.password.value;
+    form.reset();
+    const {error} = await window.__suriinSupabase.auth.signInWithPassword({email, password});
+    if (error) { location.replace('/login?account=ready'); return; }
+    location.replace('/login');
+  } catch (err) {
+    status.textContent = err.message;
+    submit.disabled = false;
+  }
+});
+</script>
+{% endif %}
+<script>
+if (location.hash && document.querySelector('input[name="token"]')) {
+  document.querySelector('input[name="token"]').value = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname);
+}
+for (const button of document.querySelectorAll('.password-toggle')) {
+  const input = document.getElementById(button.getAttribute('aria-controls'));
+  const label = input.labels[0].textContent.toLowerCase();
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    const reveal = input.type === 'password';
+    input.type = reveal ? 'text' : 'password';
+    button.setAttribute('aria-label', (reveal ? 'Hide ' : 'Show ') + label);
+    button.querySelector('.eye-slash').setAttribute('visibility', reveal ? 'visible' : 'hidden');
+  });
+}
+const password = document.getElementById('password');
+const confirmation = document.getElementById('confirm');
+function updateFeedback() {
+  const value = password.value;
+  const bytes = new TextEncoder().encode(value).length;
+  const rules = [bytes >= 8 && bytes <= 72, /[A-Z]/.test(value), /[a-z]/.test(value),
+                 /[0-9]/.test(value), /[^\p{L}\p{N}\s]/u.test(value)];
+  const score = rules.filter(Boolean).length;
+  document.getElementById('strength').value = score;
+  const status = !value ? '' : bytes > 72 ? 'Password exceeds 72 bytes.' :
+    'Password strength: ' + ['Very weak', 'Very weak', 'Weak', 'Fair', 'Good', 'Strong'][score];
+  const feedback = document.getElementById('strength-text');
+  if (feedback.textContent !== status) feedback.textContent = status;
+  password.setCustomValidity(value && score < 5 ? 'Meet all the password requirements.' : '');
+  confirmation.setCustomValidity(confirmation.value && confirmation.value !== value ? 'Passwords must match.' : '');
+}
+document.querySelector('form').addEventListener('input', updateFeedback);
+window.addEventListener('pageshow', updateFeedback);
+</script>
+</body>
+</html>

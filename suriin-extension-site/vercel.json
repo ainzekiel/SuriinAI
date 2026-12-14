@@ -1,0 +1,15 @@
+{
+  "framework": null,
+  "outputDirectory":"public",
+  "headers":[
+    {"source":"/(.*)","headers":[
+      {"key":"X-Content-Type-Options","value":"nosniff"},
+      {"key":"Referrer-Policy","value":"no-referrer"},
+      {"key":"Content-Security-Policy","value":"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}
+    ]},
+    {"source":"/downloads/SuriinAI-Scanner.zip","headers":[
+      {"key":"Content-Disposition","value":"attachment; filename=SuriinAI-Scanner.zip"},
+      {"key":"Cache-Control","value":"public, max-age=0, must-revalidate"}
+    ]}
+  ]
+}

@@ -148,7 +148,7 @@
               <option value="oldest">Oldest First</option>
             </select>
             <select id="filter-resolved-verdict" class="dashboard-filter-select">
-              <option value="all">All Verdicts</option>
+              <option value="all">All outcomes</option><option value="dismissed">Dismissed</option>
               <option value="safe">Verified Safe</option>
               <option value="threat">Confirmed Threat</option>
             </select>
@@ -222,13 +222,6 @@
         <!-- AI Analysis Section (30/70 horizontal layout) -->
         <div class="modal-section"><p id="expert-case-reference" aria-label="Full case reference"></p><div id="expert-assessment"></div></div>
         <!-- Expert Notes / Reason for Dismissal (Read-only text display) -->
-        <div class="modal-section" id="modal-notes-section">
-          <h3 class="modal-section__title" id="modal-notes-label">Expert Notes</h3>
-          <div id="modal-expert-notes-display" class="modal-extracted-text" style="background: var(--clr-bg-secondary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: var(--space-md); color: var(--clr-text-secondary); min-height: 80px; white-space: pre-wrap; font-family: var(--font-sans);">
-            <p class="text-muted" style="margin: 0; color: var(--clr-text-muted);">No notes available.</p>
-          </div>
-        </div>
-
         <!-- Final Verdict (Read-only single badge) -->
         <div class="modal-section">
           <h3 class="modal-section__title">Final Verdict</h3>
@@ -237,6 +230,13 @@
           </div>
         </div>
         
+        <div class="modal-section" id="modal-notes-section">
+          <h3 class="modal-section__title" id="modal-notes-label">Expert Notes</h3>
+          <div id="modal-expert-notes-display" class="modal-extracted-text" style="background: var(--clr-bg-secondary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); padding: var(--space-md); color: var(--clr-text-secondary); min-height: 80px; white-space: pre-wrap; font-family: var(--font-sans);">
+            <p class="text-muted" style="margin: 0; color: var(--clr-text-muted);">No notes available.</p>
+          </div>
+        </div>
+
         <!-- Remediation Plan (Conditional, read-only) -->
         <div class="modal-section" id="modal-remediation-wrapper" style="display: none;">
           <h3 class="modal-section__title">Recommended actions</h3>
@@ -254,6 +254,7 @@
       </div>
 
       <div class="modal-footer" style="display: flex; justify-content: flex-end; align-items: center;">
+        <div class="case-review-actions" id="case-review-actions"></div>
         <button type="button" id="review-modal-cancel-btn" class="btn btn--ghost btn--sm">Close</button>
       </div>
     </div>
@@ -263,6 +264,7 @@
   <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
   <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
+  <script src="/static/js/case-review.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
   <script src="/static/js/expert-assessment.js"></script>

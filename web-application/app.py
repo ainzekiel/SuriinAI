@@ -11,21 +11,26 @@ Supabase Admin SDK is used for:
 """
 
 import os
+import hashlib
+import secrets
+import smtplib
+import ssl
 import traceback
 import time
-from datetime import datetime, timezone
-from functools import wraps
+from threading import Lock
+from datetime import datetime, timezone, timedelta
 from lib.scan_snapshot import attach_snapshot, validate_snapshot
 import platform
 import socket
-import time
 import re
 
-from flask import Flask, render_template, request, jsonify, g
+from flask import Flask, render_template, request, jsonify, g, redirect
+from flask_mail import Message
 from flask_cors import CORS, cross_origin
 from dotenv import load_dotenv
 
 # ── SEC Watchlist Utilities ────────────────────────────────────────────────────
+from lib.scanners.v7_testing_model import TargetTooLongError
 from sec_utils import get_cache_metrics, reset_cache_metrics
 
 # ── Load environment variables ─────────────────────────────────────────────────
@@ -35,6 +40,8 @@ from supabase_store import get_db, verify_access_token, delete_auth_user, Invali
 
 # ── Flask App ──────────────────────────────────────────────────────────────────
 app = Flask(__name__)
+# Local servers can outlive a checkout update. Keep templates aligned with static assets.
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 
 @app.route('/favicon.ico')
 def favicon():
@@ -53,8 +60,11 @@ def supabase_template_config():
     return {'supabase_public_config': {
         'url': os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL', ''),
         'anonKey': os.getenv('NEXT_PUBLIC_SUPABASE_ANON_KEY') or os.getenv('SUPABASE_ANON_KEY', ''),
-        'redirectTo': os.getenv('SUPABASE_OAUTH_REDIRECT', request.url_root),
     }}
+
+from activity_audit import audit_response
+app.after_request(audit_response)
+
 
 @app.before_request
 def enforce_api_identity():
@@ -179,8 +189,11 @@ def mark_notification_read():
             if not isinstance(record_id, str) or not record_id.strip():
                 return jsonify(success=False, error='notification_id is required'), 400
             ids = [record_id]
+        read = payload.get('read', True)
+        if not isinstance(read, bool) or (not read and payload.get('all') is True):
+            return jsonify(success=False, error='Invalid notification state'), 400
         for record_id in ids:
-            acknowledge_notification(db, g.user_uid, role, record_id)
+            acknowledge_notification(db, g.user_uid, role, record_id, read)
         return jsonify(success=True)
     except PermissionError:
         return jsonify(success=False, error='Forbidden'), 403
@@ -224,19 +237,380 @@ def public_blacklist_page():
 def password_recovery():
     return render_template('password-recovery.html')
 
+
+def submit_public_auth_request(email, *, password=None, profile=None):
+    from urllib.error import HTTPError, URLError
+    from urllib.parse import urlencode
+    from urllib.request import Request, urlopen
+    import json
+    import os
+
+    provider = os.getenv('SUPABASE_URL') or os.getenv('NEXT_PUBLIC_SUPABASE_URL')
+    key = os.getenv('SUPABASE_ANON_KEY') or os.getenv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY')
+    if not provider or not key:
+        return jsonify(error='Signup is unavailable. Check the server’s public Supabase URL and API key.'), 503
+    base = provider.rstrip('/') + '/auth/v1/'
+    redirect_to = app.config['PUBLIC_APP_URL'].rstrip('/') + '/auth/verify-email'
+    headers = {'apikey': key, 'Content-Type': 'application/json'}
+    try:
+        if password is None:
+            endpoint, payload = 'resend', {'type': 'signup', 'email': email}
+        else:
+            with urlopen(Request(base + 'settings', headers=headers), timeout=10) as response:
+                if json.load(response).get('mailer_autoconfirm') is not False:
+                    return jsonify(error='Email confirmation must be enabled in Supabase before registration.'), 503
+            endpoint, payload = 'signup', {'email': email, 'password': password, 'data': profile}
+        url = base + endpoint + '?' + urlencode({'redirect_to': redirect_to})
+        with urlopen(Request(url, headers=headers, data=json.dumps(payload).encode()), timeout=20):
+            return jsonify(success=True)
+    except HTTPError as exc:
+        try:
+            details = json.loads(exc.read())
+        except (ValueError, UnicodeError):
+            details = {}
+        code = str(details.get('error_code') or details.get('code') or '')
+        reason = str(details.get('msg') or details.get('message') or '').lower()
+        app.logger.warning('Supabase email authentication failed (HTTP %s, code %.80s)', exc.code, code)
+        if exc.code == 429:
+            return jsonify(error='Too many email requests. Wait before requesting another verification email.'), 429
+        if code in ('email_exists', 'user_already_exists'):
+            return jsonify(error='This email already has an account. Sign in or use password recovery.'), 409
+        if code == 'weak_password':
+            return jsonify(error='This password does not meet the authentication provider’s password policy.'), 400
+        if 'email' in reason and ('sending' in reason or 'smtp' in reason or 'not authorized' in reason):
+            return jsonify(error='Supabase could not send the verification email. Check its Auth SMTP settings and email logs.'), 503
+        if 'database error' in reason:
+            return jsonify(error='Supabase could not save the account. Check the Auth logs and user-profile database trigger.'), 503
+        if exc.code in (401, 403):
+            return jsonify(error='Supabase refused registration. Check the public API key and email signup settings.'), 503
+        return jsonify(error='The authentication provider rejected this request. Check the Supabase Auth logs for the reported signup error.'), 400 if exc.code < 500 else 503
+    except (TimeoutError, URLError):
+        return jsonify(error='The server could not reach Supabase. Please try again.'), 503
+
+
+@app.post('/auth/register-user')
+def register_email_user():
+    fields = request.get_json(silent=True) or {}
+    profile = fields.get('profile')
+    email = str(fields.get('email', '')).strip().lower()
+    password = fields.get('password', '')
+    if (not isinstance(profile, dict) or not profile.get('privacyAcceptedAt') or not profile.get('termsAcceptedAt')
+            or not re.fullmatch(r'[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+', email)
+            or not isinstance(password, str) or not 8 <= len(password.encode()) <= 72
+            or not all(re.search(rule, password) for rule in ('[A-Z]', '[a-z]', '[0-9]', r'[^\w\s]|_'))):
+        return jsonify(error='Check your email, agreements and password requirements.'), 400
+    if platform_settings().get('acceptNewRegistrations', True) is not True:
+        return jsonify(error='Registration is currently closed.'), 403
+    safe_profile = {key: str(profile[key])[:512] for key in (
+        'displayName', 'firstName', 'lastName', 'phone', 'gender', 'address',
+        'privacyPolicyVersion', 'privacyAcceptedAt', 'termsVersion', 'termsAcceptedAt') if key in profile}
+    return submit_public_auth_request(email, password=password, profile=safe_profile)
+
+
+@app.get('/auth/verify-email')
+def verify_email_page():
+    return render_template('verify-email.html'), 200, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+
+
+@app.post('/auth/request-signup')
+def request_signup():
+    form = request.get_json(silent=True)
+    if not isinstance(form, dict):
+        return jsonify(error='Invalid registration request.'), 400
+    email = str(form.get('email', '')).strip().lower()
+    if len(email) > 254 or not re.fullmatch(r'[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+', email):
+        return jsonify(error='Enter a valid email address.'), 400
+    profile = form.get('profile')
+    if profile is None:
+        return submit_public_auth_request(email)
+    return jsonify(error='Reload the registration page to sign up with your password.'), 409
+    if profile is not None:
+        if not isinstance(profile, dict) or not profile.get('privacyAcceptedAt') or not profile.get('termsAcceptedAt'):
+            return jsonify(error='Complete the registration form and review the agreements.'), 400
+        profile = {k: str(profile[k])[:512] for k in (
+            'displayName','firstName','lastName','phone','gender','address','privacyPolicyVersion',
+            'privacyAcceptedAt','termsVersion','termsAcceptedAt') if k in profile}
+    if app.config['MAIL_SUPPRESS_SEND'] or app.config['SMTP_CONFIGURATION_ERRORS']:
+        return jsonify(error='Signup email is unavailable. The administrator must configure SMTP and the public application URL.'), 503
+    try:
+        if platform_settings().get('acceptNewRegistrations', True) is not True:
+            return jsonify(error='Registration is currently closed.'), 403
+    except Exception as exc:
+        app.logger.error('Signup registration settings unavailable (%s)', type(exc).__name__)
+        return jsonify(error='Registration settings could not be loaded from the database.'), 503
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    try:
+        issued = operation({'operation':'issue_signup_challenge','email':email,'hash':digest,'profile':profile})
+    except Exception as exc:
+        detail = str(exc).lower()
+        if 'unsupported application table' in detail or 'unknown operation' in detail:
+            reason = 'The running Supabase bridge needs restarting to load signup support.'
+        elif 'issue_signup_challenge' in detail or 'signup_challenges' in detail:
+            reason = 'Check that sql/pending-signups.sql was applied to the configured Supabase project.'
+        else:
+            reason = 'Check the Supabase bridge connection and the pending-signup migration.'
+        app.logger.error('Signup challenge storage failed (%s). %s', type(exc).__name__, reason)
+        return jsonify(error='The verification request could not be saved. ' + reason), 503
+    if not issued:
+        return jsonify(error='No new email was requested. Wait a minute and try again. If the previous request expired, submit the registration form again.'), 429
+    try:
+        base = app.config['PUBLIC_APP_URL'].rstrip('/')
+        link = base + '/auth/confirm-signup#' + token
+        msg = Message('Confirm your Suriin AI email address', recipients=[email])
+        msg.body = f'Open {link} within 30 minutes and choose your password to create your account.'
+        msg.html = render_template('email-signup.html', link=link)
+    except Exception as exc:
+        app.logger.error('Signup template rendering failed (%s)', type(exc).__name__)
+        return jsonify(error='The server could not prepare the signup email template.'), 503
+    try:
+        mail.send(msg)
+    except Exception as exc:
+        if isinstance(exc, smtplib.SMTPAuthenticationError):
+            reason = 'The SMTP provider rejected the sender login. Check SMTP_USER and SMTP_PASSWORD.'
+        elif isinstance(exc, ssl.SSLError):
+            reason = 'The secure SMTP connection failed. Check the host, port and TLS settings.'
+        elif isinstance(exc, (smtplib.SMTPSenderRefused, smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError)):
+            reason = 'The SMTP provider declined the message. Check the verified sender and provider delivery log.'
+        elif isinstance(exc, OSError):
+            reason = 'The app could not complete the connection to the configured SMTP server.'
+        else:
+            reason = 'The mail transport failed before delivery was confirmed.'
+        app.logger.error('Signup SMTP failure (%s, SMTP status %s)', type(exc).__name__, getattr(exc, 'smtp_code', 'unavailable'))
+        return jsonify(error=reason), 503
+    return jsonify(success=True)
+
+
+@app.route('/auth/confirm-signup', methods=['GET', 'POST'])
+def confirm_signup():
+    if request.method == 'GET':
+        return render_template('confirm-signup.html')
+    token = request.form.get('token', '')
+    password = request.form.get('password', '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
+        return render_template('confirm-signup.html', error='Open the latest confirmation email to continue.'), 400
+    if (password != request.form.get('confirm') or not 8 <= len(password.encode()) <= 72
+            or not all(re.search(pattern,password) for pattern in ('[A-Z]','[a-z]','[0-9]',r'[^\w\s]|_'))):
+        return render_template('confirm-signup.html', token=token, error='Enter matching passwords that meet the requirements.'), 400
+    try:
+        if platform_settings().get('acceptNewRegistrations', True) is not True:
+            return render_template('confirm-signup.html', error='Registration is currently closed.'), 403
+        operation({'operation':'complete_verified_signup','hash':hashlib.sha256(token.encode()).hexdigest(),
+                   'password':password})
+    except Exception:
+        return render_template('confirm-signup.html', error='Unable to create this account. Sign in if already registered, or start a fresh registration.'), 400
+    return redirect('/login?account=ready', code=303)
+
+# One Waitress process serves concurrent requests on this deployment.
+_invite_lock = Lock()
+_invite_busy = set()
+_invite_recent = {}
+
 @app.route('/api/admin/provision-expert', methods=['POST'])
 def provision_expert():
-    data = request.get_json(silent=True) or {}
-    if not data.get('email') or len(data.get('password', '')) < 8:
-        return jsonify({'success': False, 'error': 'Email and a password of at least 8 characters are required'}), 400
+    fields = request.get_json(silent=True) or {}
+    email = str(fields.get('email', '')).strip().lower()
+    profile = {k: str(fields.get(k, '')).strip() for k in ('firstName', 'lastName', 'phone')}
+    role = fields.get('role', 'expert')
+    if role not in ('expert', 'admin'):
+        return jsonify(success=False, error='Choose Expert or Administrator.'), 400
+    profile['role'] = role
+    if not re.fullmatch(r'[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+', email) or not all((profile['firstName'], profile['lastName'])):
+        return jsonify(success=False, error='Enter a valid email and both names.'), 400
+    mail_errors = app.config.get('SMTP_CONFIGURATION_ERRORS')
+    if mail_errors:
+        settings = sorted(set(re.findall(r'\b(?:MAIL_[A-Z_]+|SMTP_[A-Z_]+|PUBLIC_APP_URL)\b', str(mail_errors))))
+        detail = ', '.join(settings) if settings else 'the SMTP configuration and PUBLIC_APP_URL'
+        return jsonify(success=False, error=f'Staff invitation email is unavailable. Correct {detail} in the Flask server environment, then restart Flask.'), 503
+    if app.config['MAIL_SUPPRESS_SEND']:
+        return jsonify(success=False, error='Flask email delivery is disabled (MAIL_SUPPRESS_SEND). Enable mail delivery in the server configuration and restart Flask.'), 503
+    with _invite_lock:
+        now = time.monotonic()
+        for address in [k for k, until in _invite_recent.items() if until <= now]:
+            del _invite_recent[address]
+        if email in _invite_busy or email in _invite_recent:
+            return jsonify(success=False, error='An invitation is being sent or was just sent. Check the inbox before retrying in one minute.'), 429
+        _invite_busy.add(email)
     try:
-        result = operation({'operation': 'create_expert', 'data': {
-            key: data.get(key, '') for key in ('email','password','firstName','lastName','phone')
+        response, status = _send_staff_invitation(email, profile, role)
+        if status == 201:
+            with _invite_lock:
+                _invite_recent[email] = time.monotonic() + 60
+        return response, status
+    finally:
+        with _invite_lock:
+            _invite_busy.discard(email)
+
+
+def _send_staff_invitation(email, profile, role):
+    temporary = secrets.token_urlsafe(24)
+    verification = secrets.token_urlsafe(32)
+    profile['verification_hash'] = hashlib.sha256(verification.encode()).hexdigest()
+    profile['must_change_password'] = True
+    digest = hashlib.sha256(temporary.encode()).hexdigest()
+    base = app.config['PUBLIC_APP_URL'].rstrip('/')
+    try:
+        operation({'operation': 'invite_expert', 'data': {
+            'email': email, 'profile': profile, 'credential_hash': digest,
+            'expires_at': (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
         }})
-        return jsonify({'success': True, 'user_id': result['id']}), 201
+    except RuntimeError as exc:
+        detail = str(exc).lower()
+        if detail == 'account already exists':
+            return jsonify(success=False, error='This email already belongs to an account.'), 409
+        if 'expert_invitations' in detail and ('schema cache' in detail or 'does not exist' in detail):
+            reason = 'Staff invitation storage is unavailable. Apply sql/expert-invitations.sql in the configured Supabase project.'
+        elif 'unsupported application table' in detail or 'unknown operation' in detail:
+            reason = 'Restart the Supabase bridge to load staff invitation support.'
+        else:
+            reason = 'Staff invitation storage is unavailable. Check the Supabase bridge connection and database permissions.'
+        app.logger.error('Staff provisioning failed. %s', reason)
+        return jsonify(success=False, error=reason), 503
+    try:
+        staff_role = 'administrator' if role == 'admin' else 'expert'
+        msg = Message(f'Activate your Suriin AI {staff_role} account', recipients=[email])
+        verification_link = base + '/auth/verify-staff#' + verification
+        msg.body = f'Verify your email at {verification_link} within 24 hours. Then sign in with your temporary password: {temporary}'
+        msg.html = render_template('email-expert-activation.html', base=base, temporary=temporary, verification_link=verification_link,
+                                   role_name='administrator' if role == 'admin' else 'expert')
+        mail.send(msg)
     except Exception:
-        app.logger.exception('Expert account provisioning failed')
-        return jsonify({'success': False, 'error': 'Unable to create this expert account. Check email availability and password requirements.'}), 400
+        operation({'operation': 'cancel_expert_invitation', 'email': email, 'hash': digest})
+        return jsonify(success=False, error='The activation email could not be sent. Please try again.'), 503
+    return jsonify(success=True), 201
+
+
+@app.get('/auth/verify-staff')
+def verify_staff_page():
+    return render_template('verify-email.html', staff=True), 200, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+
+
+@app.post('/auth/verify-staff')
+def verify_staff_email():
+    import json
+    import os
+    from urllib.error import HTTPError, URLError
+    from urllib.parse import urlencode
+    from urllib.request import Request, urlopen
+
+    token = (request.get_json(silent=True) or {}).get('token', '')
+    if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
+        return jsonify(success=False), 400
+    provider = os.getenv('SUPABASE_URL')
+    key = os.getenv('SUPABASE_SERVICE_ROLE_KEY')
+    if not provider or not key:
+        return jsonify(success=False, error='Flask is missing its server-side Supabase configuration for staff verification.'), 503
+    endpoint = provider.rstrip('/') + '/rest/v1/expert_invitations'
+    headers = {'apikey': key, 'Authorization': 'Bearer ' + key}
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    def invitation_url(columns):
+        return endpoint + '?' + urlencode({
+            'select': columns, 'profile->>verification_hash': 'eq.' + digest,
+            'expires_at': 'gt.' + datetime.now(timezone.utc).isoformat()
+        })
+    invalid = 'This invitation has expired, was replaced, or has already been verified. If you verified earlier, sign in with your temporary password. Otherwise ask the administrator for a new invitation.'
+    try:
+        with urlopen(Request(invitation_url('profile'), headers=headers), timeout=10) as response:
+            rows = json.load(response)
+        if not rows:
+            return jsonify(success=False, error=invalid), 400
+        profile = rows[0]['profile']
+        profile.pop('verification_hash')
+        profile['verified'] = True
+        # Recheck the hash and expiry during the write so concurrent clicks cannot both succeed.
+        update = Request(invitation_url('expires_at'), method='PATCH',
+                         headers={**headers, 'Content-Type': 'application/json', 'Prefer': 'return=representation'},
+                         data=json.dumps({'profile': profile}).encode())
+        with urlopen(update, timeout=10) as response:
+            if not json.load(response):
+                return jsonify(success=False, error=invalid), 400
+    except HTTPError as exc:
+        app.logger.warning('Staff verification database request failed (HTTP %s)', exc.code)
+        return jsonify(success=False, error=f'Staff verification could not access invitation storage (HTTP {exc.code}). Ask the administrator to check the Flask Supabase project, service key and table permissions.'), 503
+    except (URLError, TimeoutError):
+        return jsonify(success=False, error='Flask could not reach the invitation database. Please reopen the email link after connectivity is restored.'), 503
+    return jsonify(success=True)
+
+
+@app.post('/auth/staff-first-login')
+def staff_first_login():
+    import json
+    import os
+    from urllib.error import HTTPError, URLError
+    from urllib.parse import urlencode
+    from urllib.request import Request, urlopen
+
+    fields = request.get_json(silent=True) or {}
+    email = str(fields.get('email', '')).strip().lower()
+    temporary = str(fields.get('password', ''))
+    ticket = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(temporary.encode()).hexdigest()
+    provider = os.getenv('SUPABASE_URL')
+    key = os.getenv('SUPABASE_SERVICE_ROLE_KEY')
+    if not provider or not key:
+        return jsonify(error='Staff sign-in requires the server-side Supabase configuration.'), 503
+    endpoint = provider.rstrip('/') + '/rest/v1/expert_invitations?'
+    headers = {'apikey': key, 'Authorization': 'Bearer ' + key}
+    # Filter on the fixed-width digest. Compare the email locally rather than interpreting it as a database filter.
+    filters = {'credential_hash': 'eq.' + digest}
+    try:
+        lookup = Request(endpoint + urlencode({**filters, 'select': 'email,profile,expires_at'}), headers=headers)
+        with urlopen(lookup, timeout=10) as result:
+            rows = json.load(result)
+        if len(rows) != 1 or rows[0]['email'] != email:
+            return jsonify(success=False), 404
+        row = rows[0]
+        now = datetime.now(timezone.utc)
+        if datetime.fromisoformat(row['expires_at'].replace('Z', '+00:00')) <= now:
+            return jsonify(error='Your staff invitation expired. Ask your administrator to send a new one.'), 410
+        profile = row['profile']
+        if profile.get('verified') is not True:
+            return jsonify(error='Open your most recent staff verification email before using this temporary password.'), 403
+        profile.update(ticket_hash=hashlib.sha256(ticket.encode()).hexdigest(),
+                       ticket_until=(now + timedelta(minutes=10)).isoformat(timespec='milliseconds').replace('+00:00', 'Z'))
+        filters.update({'profile->>verified': 'eq.true', 'profile->>must_change_password': 'eq.true',
+                        'expires_at': 'gt.' + now.isoformat(), 'select': 'expires_at'})
+        update = Request(endpoint + urlencode(filters), method='PATCH',
+                         headers={**headers, 'Content-Type': 'application/json', 'Prefer': 'return=representation'},
+                         data=json.dumps({'profile': profile}).encode())
+        with urlopen(update, timeout=10) as result:
+            if not json.load(result):
+                return jsonify(error='The invitation changed or expired. Use the latest invitation.'), 410
+    except HTTPError as exc:
+        app.logger.warning('Staff first-login storage returned HTTP %s', exc.code)
+        return jsonify(error=f'Staff invitation storage returned HTTP {exc.code}. Check the Flask database configuration.'), 503
+    except (URLError, TimeoutError):
+        return jsonify(error='Flask could not reach staff invitation storage. Please try again.'), 503
+    response = jsonify(success=True)
+    response.set_cookie('staff_setup', ticket, max_age=600, httponly=True, samesite='Strict',
+                        secure=app.config['PUBLIC_APP_URL'].startswith('https://'), path='/auth/activate-expert')
+    return response
+
+
+@app.route('/auth/activate-expert', methods=['GET', 'POST'])
+def activate_expert():
+    if request.method == 'GET':
+        if not request.cookies.get('staff_setup'):
+            return redirect('/login?staff=1', code=302)
+        return render_template('confirm-signup.html', staff=True)
+    email = request.form.get('email', '').strip().lower()
+    temporary = request.form.get('temporary', '')
+    password = request.form.get('password', '')
+    if (password != request.form.get('confirm') or password == temporary or
+            not 8 <= len(password.encode()) <= 72 or
+            not all(re.search(rule, password) for rule in ('[A-Z]', '[a-z]', '[0-9]', r'[^\w\s]|_'))):
+        return jsonify(error='Enter matching passwords with uppercase and lowercase letters, a number, and a symbol (8–72 bytes).'), 422
+    from staff_activation import ActivationError, finish_staff_activation
+    ticket = request.cookies.get('staff_setup', '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket):
+        return jsonify(error='Your password-change cookie is missing or expired. Sign in again on this same site with your temporary password.'), 410
+    try:
+        activated_email = finish_staff_activation(ticket, password)
+    except ActivationError as exc:
+        return jsonify(error=str(exc)), exc.status
+    response = jsonify(success=True, email=activated_email)
+    response.delete_cookie('staff_setup', path='/auth/activate-expert')
+    return response
 
 _app_started_at = time.time()
 CORS(app, resources={
@@ -264,27 +638,18 @@ db = get_db()
 # ═══════════════════════════════════════════════════════════════════════════════
 #  AI MODEL LOADING
 # ═══════════════════════════════════════════════════════════════════════════════
-MODEL_PATH = os.path.join(os.path.dirname(__file__), 'xlmr_int8_linear_v2_retuned_deploy')
+MODEL_PRECISION = os.environ.get('SURIIN_V7_PRECISION', 'fp32').strip().lower()
+if MODEL_PRECISION not in {'fp32', 'int8'}:
+    raise ValueError('SURIIN_V7_PRECISION must be fp32 or int8')
+MODEL_PATH = os.path.join(os.path.dirname(__file__), f'xlmr_v7_seed42_{MODEL_PRECISION}_testing')
 nlp_engine = None
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  LOCAL WATCHLIST (SEC / DTI)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-LOCAL_BLACKLIST = [
-    "Shawnsei Holdings",
-    "Peso Piggy",
-    "MocaMoca fake",
-]
-
 _SCAN_TEXT_WS_RE = re.compile(r'\s+')
 _SCAN_TEXT_EDGE_QUOTES_RE = re.compile(r'^["\'\u201C\u201D\u2018\u2019]+|["\'\u201C\u201D\u2018\u2019]+$')
-_AI_FENCELINE_KEYWORDS_RE = re.compile(
-    r'\b(earn|earning|task|tasks|daily|telegram|tg|gcash|whatsapp|signal|click|link|bonus|salary|commission|part-?time|work\s*from\s*home|wfh)\b',
-    re.IGNORECASE
-)
-
-
 def sanitize_scan_text(value: str) -> str:
     if not isinstance(value, str):
         return ''
@@ -294,11 +659,11 @@ def sanitize_scan_text(value: str) -> str:
     return text
 
 try:
-    from lib.scanners.nlp_engine import NLPModel
-    nlp_engine = NLPModel(MODEL_PATH)
-    print('[SuriinAI] Loaded retuned v2 ONNX multitask model')
+    from lib.scanners.v7_testing_model import V7TestingModel
+    nlp_engine = V7TestingModel(MODEL_PATH)
+    print(f'[SuriinAI] Loaded {nlp_engine.metadata["model_version"]}')
 except Exception as error:
-    app.logger.exception('Unable to load retuned v2 model: %s', error)
+    app.logger.exception('Unable to load v7 model: %s', error)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -381,7 +746,6 @@ def admin_audit_logs():
 @app.route('/admin-intelligence')
 def admin_intelligence_page():
     """Serves the Admin Threat Intelligence & Training Data page."""
-    print('[DEBUG] /admin-intelligence route hit')
     return render_template('admin-intelligence.html')
 
 
@@ -436,59 +800,6 @@ def admin_user_management_page():
 #  AUTHENTICATION DECORATOR
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def verify_supabase_token(f):
-    """
-    Decorator to verify Supabase ID tokens from the Chrome extension.
-    
-    The decorator:
-    1. Looks for Authorization header with format: "Bearer <supabase_id_token>"
-    2. Uses supabase_admin.verify_access_token() to validate the token
-    3. Attaches user UID and email to g.user_uid and g.user_email on success
-    4. Returns 401 Unauthorized if token is missing/invalid/expired
-    """
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        # Get the Authorization header
-        auth_header = request.headers.get('Authorization', '')
-        
-        if not auth_header:
-            return jsonify({'error': 'Authorization header is missing', 'success': False}), 401
-        
-        # Extract bearer token
-        try:
-            parts = auth_header.split()
-            if len(parts) != 2 or parts[0].lower() != 'bearer':
-                return jsonify({
-                    'error': 'Invalid Authorization header format. Use: Bearer <token>',
-                    'success': False
-                }), 401
-            
-            token = parts[1]
-        except (IndexError, AttributeError):
-            return jsonify({'error': 'Invalid Authorization header format', 'success': False}), 401
-        
-        # Verify the Supabase token
-        try:
-            decoded_token = verify_access_token(token)
-            # Store user UID and email in Flask's g object for use in the route
-            g.user_uid = decoded_token['uid']
-            g.user_email = decoded_token.get('email', '')
-        except InvalidTokenError:
-            return jsonify({'error': 'Invalid token', 'success': False}), 401
-        except InvalidTokenError:
-            return jsonify({'error': 'Token has expired', 'success': False}), 401
-        except InvalidTokenError:
-            return jsonify({'error': 'Token has been revoked', 'success': False}), 401
-        except Exception as e:
-            app.logger.error(f'Token verification error: {str(e)}')
-            return jsonify({'error': 'Unauthorized', 'success': False}), 401
-        
-        # Token is valid, proceed with the request
-        return f(*args, **kwargs)
-    
-    return decorated_function
-
-
 # ═══════════════════════════════════════════════════════════════════════════════
 #  API ROUTES
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -541,22 +852,6 @@ def get_management_summary():
         return jsonify(success=False, error='Operational metrics are unavailable.'), 503
 
 
-def _dedup_evidence_text(text):
-    """Remove duplicate sentence segments from evidence text (fixes 2× storage bug)."""
-    if not text:
-        return text
-    # Split on double-newlines or long runs, deduplicate while preserving order
-    segments = re.split(r'(?<=\.)\s+|\n{2,}', text)
-    seen = set()
-    deduped = []
-    for seg in segments:
-        key = ' '.join(seg.split()).lower()
-        if key and key not in seen:
-            seen.add(key)
-            deduped.append(seg.strip())
-    return ' '.join(deduped) if deduped else text
-
-
 def _notify_experts_new_report(report_id, submitter_id, ai_verdict='WARNING'):
     """Creates a broadcast notification for all experts via staff_notifications."""
     try:
@@ -578,11 +873,11 @@ def _notify_experts_new_report(report_id, submitter_id, ai_verdict='WARNING'):
         if created:
             notify_expert_of_new_report(report_id)
     except Exception as e:
-        app.logger.error(f"Failed to notify experts: {e}")
+        g.audit_notice_failed = True
+        app.logger.error('Failed to notify experts')
 
 
 @app.route('/api/user-role', methods=['GET'])
-@verify_supabase_token
 def get_user_role():
     try:
         uid = (request.args.get('uid') or '').strip()
@@ -639,7 +934,7 @@ def submit_report():
             'heuristics':  heuristics,
             'url':         data.get('url', ''),
             'user_id':     g.user_uid,
-            'source_identifier': (data.get('source_identifier') or data.get('sourceIdentifier') or 'Unknown suspect'),
+            'source_identifier': str(data.get('source_identifier') or data.get('sourceIdentifier') or '').strip()[:100] or 'Anonymous',
             'status':      'Unassigned',
             'created_at':  datetime.now(timezone.utc).isoformat(),
         }
@@ -663,10 +958,6 @@ def predict_scam_analysis(text):
     return nlp_engine.predict(text)
 
 
-def predict_scam_probability(text):
-    return predict_scam_analysis(text)['scam_probability']
-
-
 @app.route('/api/scan-conversation', methods=['POST'])
 def scan_conversation_target():
     from lib.scanners.conversation import scan_conversation
@@ -686,6 +977,8 @@ def scan_text():
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not isinstance(data.get('text'), str):
         return jsonify({'success': False, 'error': 'A text string is required'}), 400
+    if len(data['text']) > 50000:
+        return jsonify(success=False, error='Select a shorter passage (50,000 characters maximum).'), 400
     text = sanitize_scan_text(data['text'])
     if not text.strip():
         return jsonify({'success': False, 'error': 'No text provided'}), 400
@@ -723,6 +1016,8 @@ def scan_text():
             gov_records={'is_flagged': black, 'severity': 'warning' if black else 'safe', 'display_text': result['reason']})
         result.update(success=True, scanned_at=datetime.now(timezone.utc).isoformat())
         return jsonify(result), 200
+    except TargetTooLongError as error:
+        return jsonify(success=False, error=str(error)), 400
     except (BridgeUnavailableError, RuntimeError):
         return jsonify({'success': False, 'error': 'Scanning service temporarily unavailable. Please try again.'}), 503
     except Exception:
@@ -788,45 +1083,12 @@ def update_report_status():
         expert_notes = saved_report.get('expert_notes', '')
         expert_verdict = saved_report.get('expert_verdict', '')
 
-        # ── If Resolved/Reviewed: trigger notification + email + training corpus ─────
+        # ── If Resolved/Reviewed: trigger notification + email ─────
         if new_status in ('Resolved', 'Reviewed'):
             _trigger_resolution_notifications(report_id, uid, expert_notes)
             
-            # ── Add to training corpus if telemetry enabled ──────────────────
-            try:
-                # Check if auto telemetry is enabled
-                config_doc = db.table('system_config').record('global_settings').get()
-                telemetry_enabled = True  # Default ON
-                if config_doc.exists:
-                    telemetry_enabled = config_doc.to_dict().get('autoThreatTelemetry', True)
-                
-                if telemetry_enabled and expert_verdict:
-                    # Fetch report to get evidence field
-                    report_doc = db.table('scam_reports').record(report_id).get()
-                    if report_doc.exists:
-                        report_data = report_doc.to_dict()
-                        evidence = report_data.get('evidence', '')
-                        
-                        # Validate evidence
-                        if evidence and len(str(evidence).strip()) >= 5:
-                            # PII Redaction
-                            import re
-                            PHONE_REGEX = r'\b\d{11}\b'
-                            EMAIL_REGEX = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
-                            
-                            anonymized_text = str(evidence)
-                            anonymized_text = re.sub(PHONE_REGEX, '[PHONE_REDACTED]', anonymized_text)
-                            anonymized_text = re.sub(EMAIL_REGEX, '[EMAIL_REDACTED]', anonymized_text)
-                            
-                            # Save to training corpus (only 2 fields)
-                            db.table('training_corpus').insert({
-                                'anonymized_text': anonymized_text,
-                                'label': expert_verdict
-                            })
-                            app.logger.info(f'[Training Corpus] Added report {report_id} with label {expert_verdict}')
-            except Exception as corpus_err:
-                # Don't let corpus errors break the resolve flow
-                app.logger.error(f'[Training Corpus] Error adding report {report_id}: {str(corpus_err)}')
+            # Report submission/review is not consent to model-training reuse.
+            # Training contributions require a separate reviewed workflow.
 
         return jsonify({'success': True, 'report_id': report_id, 'status': new_status}), 200
 
@@ -876,7 +1138,7 @@ def submit_scam_report():
             'heuristics':        data.get('heuristics', ''),
             'report_type':       report_type,
             'user_context':      data.get('user_context', ''),
-            'source_identifier': (data.get('source_identifier') or data.get('sourceIdentifier') or 'Unknown suspect'),
+            'source_identifier': str(data.get('source_identifier') or data.get('sourceIdentifier') or '').strip()[:100] or 'Anonymous',
             'priority':          priority,
             'user_id':           user_id,
             'user_email':        g.user_email,
@@ -974,7 +1236,7 @@ def push_report():
             'matched_company':   data.get('matched_company') or None,
             'trigger_tokens':    list(data.get('trigger_tokens') or []),
             'user_context':      data.get('user_context', ''),
-            'source_identifier': (data.get('source_identifier') or data.get('sourceIdentifier') or 'Unknown suspect'),
+            'source_identifier': str(data.get('source_identifier') or data.get('sourceIdentifier') or '').strip()[:100] or 'Anonymous',
             'user_id':           user_id,
             'user_email':        expert_email if is_expert_override else g.user_email,
             'status':            requested_status if (is_expert_override and requested_status in ['Resolved', 'Under Investigation', 'Under Review', 'Reviewed', 'Investigating']) else 'Unassigned',
@@ -1018,6 +1280,18 @@ def push_report():
             report['summary'] = str(conversation.get('summary') or '')[:5000]
             report['suspected_category'] = str(conversation.get('suspected_category') or 'Unspecified')[:100]
             report['evidence_items'] = [{key: item[key] for key in ('message_id', 'sender_id', 'message_number', 'participant_number', 'order', 'direction', 'text', 'support') if key in item} for item in evidence_items]
+            for original, item in zip(evidence_items, report['evidence_items']):
+                # Preserve only a valid timestamp and known channel, never DOM identity data.
+                sent_at = original.get('sent_at')
+                if isinstance(sent_at, str) and len(sent_at) <= 40:
+                    try:
+                        recorded = datetime.fromisoformat(sent_at.replace('Z', '+00:00'))
+                        if recorded.tzinfo: item['sent_at'] = recorded.isoformat()
+                    except ValueError:
+                        pass
+                channel = original.get('delivery_channel')
+                if channel in ('Chat message', 'Facebook Messenger', 'Page comment', 'Advertisement'):
+                    item['delivery_channel'] = channel
             for item in report['evidence_items']:
                 item['support'] = [{'name': str(s.get('name') or '')[:80], 'text': str(s.get('text') or '')[:12000]} for s in (item.get('support') or []) if isinstance(s, dict)]
             report['scan_coverage'] = {key: value for key, value in (conversation.get('coverage') or {}).items() if key in ('loaded', 'eligible', 'submitted', 'analyzed', 'outgoing', 'unknown', 'omitted', 'failed', 'text_omitted', 'context_used', 'history_used', 'context_count') and isinstance(value, (int, bool))}
@@ -1188,7 +1462,7 @@ def push_reports():
                 'matched_company':   item.get('matched_company') or None,
                 'trigger_tokens':    list(item.get('trigger_tokens') or []),
                 'user_context':      shared.get('user_context', ''),
-                'source_identifier': (shared.get('source_identifier') or 'Unknown suspect'),
+                'source_identifier': str(shared.get('source_identifier') or '').strip()[:100] or 'Anonymous',
                 'user_id':           user_id,
                 'user_email':        shared.get('user_email', ''),
                 'status':            'Unassigned',
@@ -1509,175 +1783,6 @@ def get_sec_whitelist():
         return jsonify({'success': False, 'error': 'Unable to load SEC whitelist'}), 500
 
 
-@app.route('/api/admin/training-corpus', methods=['GET'])
-def get_training_corpus():
-    """
-    Returns training corpus data for admin intelligence page.
-    Requires admin authentication.
-    Supports pagination with 'limit' and 'offset' query params.
-    """
-    try:
-        # Verify Supabase ID token
-        auth_header = request.headers.get('Authorization', '')
-        if not auth_header.startswith('Bearer '):
-            return jsonify({'success': False, 'error': 'Missing or invalid Authorization header'}), 401
-
-        id_token = auth_header.split(' ', 1)[1]
-        decoded_token = verify_access_token(id_token)
-        uid = decoded_token['uid']
-
-        # Verify user is admin
-        user_doc = db.table('users').record(uid).get()
-        if not user_doc.exists or user_doc.to_dict().get('role') != 'admin':
-            return jsonify({'success': False, 'error': 'Admin access required'}), 403
-
-        # THROTTLED: Get pagination params with reduced limit for Supabase quota mitigation
-        limit = min(20, max(1, int(request.args.get('limit', 20))))  # THROTTLED: Cap at 50 (was 1000)
-        cursor = request.args.get('cursor', None)  # Use cursor-based pagination instead of offset
-
-        # Fetch training corpus from PostgreSQL with throttled limit
-        corpus_ref = db.table('training_corpus')
-        query = corpus_ref.sort('created_at', direction='DESCENDING').limit(limit)
-
-        # Apply cursor-based pagination for better performance
-        if cursor:
-            cursor_doc = corpus_ref.record(cursor).get()
-            if cursor_doc.exists:
-                query = query.after(cursor_doc)
-
-        docs = list(query.all_rows())  # Convert to list for pagination metadata
-
-        corpus = []
-        for doc in docs:
-            data = doc.to_dict()
-            corpus.append({
-                'anonymized_text': data.get('anonymized_text', ''),
-                'classification': data.get('classification') or data.get('label', ''),
-                'platform': data.get('platform', ''),
-                'expert_notes': data.get('expert_notes', ''),
-                'date': data.get('created_at', ''),
-                'created_at': data.get('created_at', ''),
-                'report_id': data.get('report_id', '')
-            })
-
-        # Return with pagination metadata for frontend lazy-loading
-        return jsonify({
-            'success': True,
-            'corpus': corpus,
-            'pagination': {
-                'limit': limit,
-                'has_more': len(docs) == limit,
-                'next_cursor': docs[-1].id if len(docs) == limit else None
-            },
-            'count': len(corpus)
-        }), 200
-
-    except Exception as e:
-        app.logger.error(f'[Training Corpus API] Error: {str(e)}')
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@app.route('/api/admin/migrate-historical-data', methods=['POST'])
-def migrate_historical_data():
-    """
-    Migrates resolved reports to training_corpus collection.
-    Extracts text, masks PII (phones/emails), uses expert_verdict as classification.
-    Prevents duplicates by checking if report_id already exists in training_corpus.
-    Requires admin authentication.
-    """
-    try:
-        # Verify Supabase ID token
-        auth_header = request.headers.get('Authorization', '')
-        if not auth_header.startswith('Bearer '):
-            return jsonify({'success': False, 'error': 'Missing or invalid Authorization header'}), 401
-
-        id_token = auth_header.split(' ', 1)[1]
-        decoded_token = verify_access_token(id_token)
-        uid = decoded_token['uid']
-
-        # Verify user is admin
-        user_doc = db.table('users').record(uid).get()
-        if not user_doc.exists or user_doc.to_dict().get('role') != 'admin':
-            return jsonify({'success': False, 'error': 'Admin access required'}), 403
-
-        # Import regex patterns for PII masking
-        import re
-
-        # Regex patterns for PII detection
-        PHONE_REGEX = r'\b\d{11}\b'
-        EMAIL_REGEX = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
-
-        def mask_pii(text):
-            """Mask phone numbers and emails in text."""
-            if not text:
-                return text
-            # Mask phone numbers (11 digits)
-            text = re.sub(PHONE_REGEX, '[PHONE REDACTED]', text)
-            # Mask emails
-            text = re.sub(EMAIL_REGEX, '[EMAIL REDACTED]', text)
-            return text
-
-        # Query resolved reports
-        reports_ref = db.table('scam_reports')
-        # Get reports with status 'Resolved' or 'Reviewed' that have expert_verdict
-        resolved_query = reports_ref.filter('status', 'in', ['Resolved', 'Reviewed']).all_rows()
-
-        migrated_count = 0
-        skipped_count = 0
-        error_count = 0
-        corpus_ref = db.table('training_corpus')
-
-        for doc in resolved_query:
-            try:
-                report_data = doc.to_dict()
-                
-                # Extract ONLY the evidence field (raw scam text from user)
-                evidence = report_data.get('evidence', '')
-                
-                # Validate evidence - skip if missing, null, or too short
-                if not evidence or len(str(evidence).strip()) < 5:
-                    skipped_count += 1
-                    continue
-
-                # Mask PII (phones and emails)
-                anonymized_text = mask_pii(str(evidence))
-
-                # Get classification from expert_verdict
-                classification = report_data.get('expert_verdict', '')
-                if not classification:
-                    skipped_count += 1
-                    continue
-
-                # Create training corpus document (ONLY 2 fields as requested)
-                corpus_doc = {
-                    'anonymized_text': anonymized_text,
-                    'classification': classification,
-                    'created_at': datetime.now(timezone.utc).isoformat()
-                }
-
-                # Save to training_corpus
-                corpus_ref.insert(corpus_doc)
-                migrated_count += 1
-
-            except Exception as doc_error:
-                app.logger.error(f'[Migration] Error processing report {doc.id}: {str(doc_error)}')
-                error_count += 1
-
-        app.logger.info(f'[Migration] Completed: {migrated_count} migrated, {skipped_count} skipped, {error_count} errors')
-
-        return jsonify({
-            'success': True,
-            'migrated': migrated_count,
-            'skipped': skipped_count,
-            'errors': error_count,
-            'message': f'Successfully migrated {migrated_count} reports to training corpus.'
-        }), 200
-
-    except Exception as e:
-        app.logger.error(f'[Migration API] Error: {str(e)}')
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
 @app.route('/api/admin/sync-sec-watchlist', methods=['POST'])
 def sync_sec_watchlist():
     """Compatibility alias for the real SEC/DTI collector."""
@@ -1732,7 +1837,8 @@ def _trigger_resolution_notifications(report_id, expert_uid, expert_notes=''):
 
     except Exception as e:
         # Don't let notification failures break the status update
-        app.logger.error(f'[Notify] Error sending notifications: {str(e)}')
+        g.audit_notice_failed = True
+        app.logger.error('[Notify] Error sending notifications')
 
 
 from email_notifications import new_report_emails, review_email
@@ -1754,7 +1860,6 @@ def notify_user_of_expert_review(report_id, user_id):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 from flask import make_response
-import re
 
 # Helper functions for date formatting
 def format_date_readable(iso_string):
@@ -1878,7 +1983,7 @@ def delete_user_account():
     4. Delete user from Supabase Auth
     5. Return success response
     
-    Preserves: scanned_text/evidence, status, platform, expert_verdict for threat corpus
+    Preserves: scanned_text/evidence, status, platform, expert_verdict for incident review
     """
     # Authenticate user
     auth_header = request.headers.get('Authorization', '')
@@ -1910,7 +2015,7 @@ def delete_user_account():
                     'user_id': None,
                     'user_email': 'anonymous',
                     # Preserve: evidence/scanned_text, status, platform (url), expert_verdict
-                    # Preserve: risk_score, heuristics, ai_verdict for threat corpus
+                    # Preserve: risk_score, heuristics, ai_verdict for incident review
                     'anonymized_at': datetime.now(timezone.utc).isoformat(),
                     'anonymization_reason': 'user_account_deletion'
                 })
@@ -2100,20 +2205,9 @@ def generate_executive_report():
 # ── Cache Metrics API ─────────────────────────────────────────────────────────────
 
 @app.route('/api/admin/cache-metrics', methods=['GET'])
-@verify_supabase_token
 def get_cache_metrics_endpoint():
     """Return cache performance metrics for monitoring optimization effectiveness."""
     try:
-        # Verify admin role
-        user_doc = db.table('users').record(g.user_uid).get()
-        if not user_doc.exists:
-            return jsonify({'error': 'User not found'}), 404
-        
-        data = user_doc.to_dict() or {}
-        role = str(data.get('role') or 'user').strip().lower()
-        if role != 'admin':
-            return jsonify({'error': 'Admin access required'}), 403
-        
         metrics = get_cache_metrics()
         return jsonify({
             'success': True,
@@ -2125,20 +2219,9 @@ def get_cache_metrics_endpoint():
         return jsonify({'error': f'Failed to retrieve metrics: {str(e)}'}), 500
 
 @app.route('/api/admin/cache-metrics/reset', methods=['POST'])
-@verify_supabase_token
 def reset_cache_metrics_endpoint():
     """Reset cache performance metrics."""
     try:
-        # Verify admin role
-        user_doc = db.table('users').record(g.user_uid).get()
-        if not user_doc.exists:
-            return jsonify({'error': 'User not found'}), 404
-        
-        data = user_doc.to_dict() or {}
-        role = str(data.get('role') or 'user').strip().lower()
-        if role != 'admin':
-            return jsonify({'error': 'Admin access required'}), 403
-        
         reset_cache_metrics()
         return jsonify({
             'success': True,

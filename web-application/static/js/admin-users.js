@@ -566,9 +566,6 @@ async function commitRoleUpdate(userId, nextRole) {
     return;
   }
 
-  const targetUser = users.find(u => u.id === userId);
-  const targetEmail = targetUser?.email || userId;
-  const oldRole = targetUser ? normalizeRole(targetUser.role) : 'unknown';
 
   try {
     await db.table('users').record(userId).update({
@@ -576,16 +573,7 @@ async function commitRoleUpdate(userId, nextRole) {
       updatedAt: new Date().toISOString()
     });
 
-    // Log audit event
-    if (typeof window.logAuditEvent === 'function') {
-      await window.logAuditEvent({
-        action: 'ROLE_CHANGE',
-        targetId: userId,
-        targetType: 'user',
-        details: `Changed role for ${targetEmail} from ${oldRole} to ${nextRole}`,
-        metadata: { oldRole, newRole: nextRole }
-      });
-    }
+    // The users trigger records the committed change.
 
     await loadUsers();
   } catch (err) {
@@ -595,63 +583,115 @@ async function commitRoleUpdate(userId, nextRole) {
   }
 }
 
-async function toggleSuspension(userId, currentlySuspended) {
-  const db   = window.__suriinRecords;
-  const auth = window.__suriinAuth;
-  if (!db || !auth?.user) return;
+let accountActionBusy = false;
 
-  if (userId === auth.user.id) {
-    alert('You cannot suspend your own account.');
-    return;
-  }
-
-  const targetUser = users.find(u => u.id === userId);
-  const targetEmail = targetUser?.email || userId;
-  const newStatus = !currentlySuspended;
-  const action = newStatus ? 'SUSPEND_USER' : 'REACTIVATE_USER';
-
-  try {
-    if (newStatus && !(await confirmExpertSuspension(userId))) return;
-    await db.table('users').record(userId).update({
-      suspended: newStatus,
-      updatedAt: new Date().toISOString()
-    });
-
-    // Log audit event
-    if (typeof window.logAuditEvent === 'function') {
-      await window.logAuditEvent({
-        action: action,
-        targetId: userId,
-        targetType: 'user',
-        details: newStatus ? `Suspended account ${targetEmail}` : `Reactivated account ${targetEmail}`,
-        metadata: { suspended: newStatus, previousStatus: currentlySuspended }
-      });
-    }
-
-    await loadUsers();
-  } catch (err) {
-    console.error('[SuriinAI Admin] Failed to toggle suspension:', err);
-    alert('Unable to update suspension status.');
-  }
+function accountNotice(title, detail, failed = false) {
+  document.getElementById('account-notice')?.remove();
+  const toast = document.createElement('div');
+  toast.id = 'account-notice';
+  toast.className = 'account-notice' + (failed ? ' is-error' : '');
+  toast.setAttribute('role', failed ? 'alert' : 'status');
+  toast.innerHTML = '<span aria-hidden="true"></span><div><strong></strong><p></p></div><button type="button" aria-label="Dismiss notification">×</button>';
+  toast.firstElementChild.textContent = failed ? '!' : '✓';
+  toast.querySelector('strong').textContent = title;
+  toast.querySelector('p').textContent = detail;
+  toast.querySelector('button').onclick = () => toast.remove();
+  document.body.append(toast);
+  setTimeout(() => toast.remove(), 6000);
 }
 
-async function confirmExpertSuspension(userId) {
-  // Read every page so a busy expert's count is not capped at the first 20 cases.
-  const snapshot = await window.__suriinRecords.table('scam_reports').filter('assigned_to','==',userId).all();
-  const count = snapshot.docs.filter(doc=>!['resolved','reviewed','dismissed','confirmed'].includes(String(doc.data().status||'').toLowerCase())).length;
-  return new Promise(resolve=>{
-    const dialog=document.createElement('dialog');dialog.className='case-drawer';
-    const content=document.createElement('div');content.className='case-drawer-content';
-    const heading=document.createElement('h2');heading.textContent='Disable expert account?';
-    const warning=document.createElement('p');warning.className='expert-assignment-warning';
-    warning.textContent=`This expert owns ${count} open case${count===1?'':'s'}. Disabling the account does not release assignments.${count?' Review these cases in Case Management so they can return to the queue.':''}`;
-    const link=document.createElement('a');link.href=`/admin-dashboard?owner=${encodeURIComponent(userId)}#case-oversight`;link.textContent='Open Case Management';
-    const cancel=document.createElement('button');cancel.type='button';cancel.className='btn btn--ghost';cancel.textContent='Cancel';
-    const confirm=document.createElement('button');confirm.type='button';confirm.className='btn btn--primary';confirm.textContent='Disable account';
-    cancel.onclick=()=>dialog.close();confirm.onclick=()=>dialog.close('disable');
-    dialog.addEventListener('close',()=>{const accepted=dialog.returnValue==='disable';dialog.remove();resolve(accepted);},{once:true});
-    content.append(heading,warning,link,document.createElement('hr'),cancel,confirm);dialog.append(content);document.body.append(dialog);dialog.showModal();cancel.focus();
-  });
+async function toggleSuspension(userId, currentlySuspended) {
+  const db = window.__suriinRecords;
+  const actor = window.__suriinAuth?.user;
+  const expert = users.find(u => u.id === userId);
+  if (!db || !actor || accountActionBusy || expert?.role !== 'expert' || userId === actor.id) return;
+  accountActionBusy = true;
+  const suspend = !currentlySuspended;
+  const name = expert.displayName || expert.email || 'This expert';
+  const dialog = document.createElement('dialog');
+  try {
+    let count = 0;
+    if (suspend) {
+      const cases = await db.table('scam_reports').filter('assigned_to','==',userId).all();
+      count = cases.docs.filter(doc => !['resolved','reviewed','dismissed','confirmed','closed'].includes(String(doc.data().status || '').toLowerCase())).length;
+    }
+    const action = suspend ? 'Suspend' : 'Reactivate';
+    dialog.className = 'account-dialog' + (suspend ? '' : ' restore');
+    dialog.setAttribute('aria-labelledby','account-title');
+    dialog.setAttribute('aria-describedby','account-description');
+    dialog.innerHTML = `
+      <form>
+        <header><span aria-hidden="true">${suspend ? 'Ⅱ' : '✓'}</span>
+          <h2 id="account-title">${action} expert account?</h2>
+          <button type="button" aria-label="Close" data-cancel>×</button>
+        </header>
+        <p id="account-description"><strong></strong> ${suspend ? 'will lose access until an administrator reactivates this account.' : 'will be able to sign in and review cases again.'}</p>
+        ${suspend ? `<div class="account-cases"><b>${count} open case${count === 1 ? '' : 's'}</b>
+          ${count ? 'Assignments stay with this expert. Reassign cases separately.' : 'No cases need reassignment.'}
+          <a>Open Case Management ↗</a></div>
+          <label for="account-reason">Reason for suspension <small>Required</small></label>
+          <textarea id="account-reason" rows="3" maxlength="500" required autofocus aria-describedby="reason-help" placeholder="Explain why access needs to be suspended."></textarea>
+          <div id="reason-help">Avoid sensitive details.<span>0 / 500</span></div>` : ''}
+        <p class="account-error" role="alert"></p>
+        <footer><button type="button" class="btn btn--ghost" data-cancel>Cancel</button>
+        <button type="submit" class="btn">${action} account</button></footer>
+      </form>`;
+    dialog.querySelector('strong').textContent = name;
+    const reason = dialog.querySelector('textarea');
+    if (reason) {
+      dialog.querySelector('a').href = '/admin-dashboard?owner=' + encodeURIComponent(userId) + '#case-oversight';
+      reason.oninput = () => {
+        reason.setCustomValidity(reason.value.trim() ? '' : 'Enter a reason for suspension.');
+        dialog.querySelector('#reason-help span').textContent = reason.value.length + ' / 500';
+      };
+    }
+    const form = dialog.querySelector('form');
+    const submit = form.querySelector('[type=submit]');
+    const error = form.querySelector('.account-error');
+    dialog.oncancel = e => { if (submit.disabled) e.preventDefault(); };
+    form.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = () => dialog.close());
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      if (reason && !reason.value.trim()) {
+        reason.setCustomValidity('Enter a reason for suspension.');
+        reason.reportValidity();
+        return;
+      }
+      error.textContent = '';
+      const label = submit.textContent;
+      form.querySelectorAll('button, textarea, a').forEach(el => el.inert = true);
+      submit.disabled = true;
+      submit.textContent = suspend ? 'Suspending…' : 'Reactivating…';
+      try {
+        await db.table('users').record(userId).update({
+          suspended: suspend, updatedAt: new Date().toISOString(),
+          ...(suspend ? { suspensionReason: reason.value.trim() } : {})
+        });
+      } catch {
+        form.querySelectorAll('button, textarea, a').forEach(el => el.inert = false);
+        submit.disabled = false;
+        submit.textContent = label;
+        error.textContent = 'Could not save the change. Check the account status and try again.';
+        return;
+      }
+      dialog.close('saved');
+    };
+    const closed = new Promise(resolve => dialog.onclose = resolve);
+    document.body.append(dialog);
+    dialog.showModal();
+    await closed;
+    if (dialog.returnValue === 'saved') {
+      accountNotice(suspend ? 'Account suspended' : 'Account reactivated',
+        name + (suspend ? ' can no longer sign in.' : ' can sign in again.'));
+      await loadUsers();
+    }
+  } catch {
+    accountNotice('Unable to load account details', 'Refresh the page and try again.', true);
+  } finally {
+    dialog.remove();
+    accountActionBusy = false;
+  }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -698,7 +738,8 @@ function initProvisionModal() {
   const cancelBtn = document.getElementById('btn-cancel-provision');
   const form = document.getElementById('create-expert-form');
 
-  if (!modal || !openBtn) return;
+  if (!modal || !openBtn || !form || form.dataset.inviteBound) return;
+  form.dataset.inviteBound = 'true';
 
   // Open modal
   openBtn.addEventListener('click', () => {
@@ -717,40 +758,6 @@ function initProvisionModal() {
       closeModal();
     }
   });
-
-  // Password visibility toggles
-  const pwToggle = document.getElementById('toggle-expert-password');
-  const confirmToggle = document.getElementById('toggle-expert-confirm');
-  const pwInput = document.getElementById('expert-password');
-  const confirmInput = document.getElementById('expert-password-confirm');
-
-  if (pwToggle && pwInput) {
-    pwToggle.addEventListener('click', () => {
-      const isPassword = pwInput.type === 'password';
-      pwInput.type = isPassword ? 'text' : 'password';
-      pwToggle.innerHTML = isPassword
-        ? '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>'
-        : '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-    });
-  }
-
-  if (confirmToggle && confirmInput) {
-    confirmToggle.addEventListener('click', () => {
-      const isPassword = confirmInput.type === 'password';
-      confirmInput.type = isPassword ? 'text' : 'password';
-      confirmToggle.innerHTML = isPassword
-        ? '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>'
-        : '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-    });
-  }
-
-  // Password strength meter
-  if (pwInput) {
-    pwInput.addEventListener('input', () => {
-      updateProvisionPasswordMeter(pwInput.value);
-      clearFieldError('expert-password', 'error-expert-password');
-    });
-  }
 
   // Form submission
   if (form) {
@@ -771,15 +778,8 @@ function openProvisionModal() {
 
   // Clear errors
   document.getElementById('error-expert-email').textContent = '';
-  document.getElementById('error-expert-password').textContent = '';
-  document.getElementById('error-expert-confirm').textContent = '';
   document.getElementById('provision-error').style.display = 'none';
   document.getElementById('provision-error').textContent = '';
-
-  // Reset password meter
-  document.getElementById('password-strength-bar-wrap').style.display = 'none';
-  document.getElementById('pw-requirements').style.display = 'none';
-  document.getElementById('password-strength-bar').style.width = '0';
 
   // Show modal
   modal.style.display = 'block';
@@ -800,79 +800,14 @@ function closeProvisionModal() {
   document.body.style.overflow = '';
 }
 
-function updateProvisionPasswordMeter(pw) {
-  const bar = document.getElementById('password-strength-bar');
-  const barWrap = document.getElementById('password-strength-bar-wrap');
-  const reqWrap = document.getElementById('pw-requirements');
-
-  if (!bar || !barWrap || !reqWrap) return;
-
-  // Show elements once user starts typing
-  if (pw.length > 0) {
-    barWrap.style.display = 'block';
-    reqWrap.style.display = 'block';
-  }
-
-  // Check requirements
-  const hasLength = pw.length >= 8;
-  const hasUpper = /[A-Z]/.test(pw);
-  const hasLower = /[a-z]/.test(pw);
-  const hasNumber = /[0-9]/.test(pw);
-  const hasSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(pw);
-
-  // Update requirement indicators
-  updateReqIndicator('req-length', hasLength);
-  updateReqIndicator('req-upper', hasUpper);
-  updateReqIndicator('req-lower', hasLower);
-  updateReqIndicator('req-number', hasNumber);
-  updateReqIndicator('req-special', hasSpecial);
-
-  // Calculate strength
-  let score = 0;
-  if (hasLength) score++;
-  if (hasUpper) score++;
-  if (hasLower) score++;
-  if (hasNumber) score++;
-  if (hasSpecial) score++;
-
-  // Update bar
-  const colors = ['#EF4444', '#EF4444', '#F59E0B', '#3ECFCF', '#10B981'];
-  const widths = ['20%', '40%', '60%', '80%', '100%'];
-  const color = colors[Math.max(0, score - 1)] || '#EF4444';
-  const width = widths[Math.max(0, score - 1)] || '0%';
-
-  bar.style.width = width;
-  bar.style.background = color;
-}
-
-function updateReqIndicator(id, met) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const indicator = el.querySelector('span');
-  if (indicator) {
-    indicator.style.background = met ? '#10B981' : 'var(--clr-border)';
-    indicator.style.color = met ? '#fff' : 'transparent';
-  }
-  el.style.color = met ? '#10B981' : 'var(--clr-text-muted)';
-}
-
-function clearFieldError(inputId, errorId) {
-  const errorEl = document.getElementById(errorId);
-  if (errorEl) errorEl.textContent = '';
-}
-
 async function submitProvisionExpert() {
+  if (document.getElementById('btn-submit-provision').disabled) return;
   const firstName = document.getElementById('expert-firstname').value.trim();
   const lastName = document.getElementById('expert-lastname').value.trim();
   const phone = document.getElementById('expert-phone').value.trim();
   const email = document.getElementById('expert-email').value.trim();
-  const password = document.getElementById('expert-password').value;
-  const confirmPassword = document.getElementById('expert-password-confirm').value;
-
   // Clear previous errors
   document.getElementById('error-expert-email').textContent = '';
-  document.getElementById('error-expert-password').textContent = '';
-  document.getElementById('error-expert-confirm').textContent = '';
   document.getElementById('provision-error').style.display = 'none';
 
   // Validate
@@ -889,27 +824,6 @@ async function submitProvisionExpert() {
     hasError = true;
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     document.getElementById('error-expert-email').textContent = 'Please enter a valid email address.';
-    hasError = true;
-  }
-
-  if (!password) {
-    document.getElementById('error-expert-password').textContent = 'Password is required.';
-    hasError = true;
-  } else {
-    const hasLength = password.length >= 8;
-    const hasUpper = /[A-Z]/.test(password);
-    const hasLower = /[a-z]/.test(password);
-    const hasNumber = /[0-9]/.test(password);
-    const hasSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
-
-    if (!hasLength || !hasUpper || !hasLower || !hasNumber || !hasSpecial) {
-      document.getElementById('error-expert-password').textContent = 'Password does not meet all requirements.';
-      hasError = true;
-    }
-  }
-
-  if (password !== confirmPassword) {
-    document.getElementById('error-expert-confirm').textContent = 'Passwords do not match.';
     hasError = true;
   }
 
@@ -931,7 +845,7 @@ async function submitProvisionExpert() {
       document.getElementById('provision-error').textContent = 'Authentication required. Please sign in again.';
       document.getElementById('provision-error').style.display = 'block';
       submitBtn.disabled = false;
-      btnText.textContent = 'Generate Account';
+      btnText.textContent = 'Create Account';
       spinner.style.display = 'none';
       return;
     }
@@ -948,8 +862,8 @@ async function submitProvisionExpert() {
         firstName,
         lastName,
         phone,
-        email,
-        password
+        role: document.getElementById('staff-role').value,
+        email
       })
     });
 
@@ -958,10 +872,9 @@ async function submitProvisionExpert() {
     if (data.success) {
       // Success - close modal and refresh users
       closeProvisionModal();
+      const notice = document.getElementById('staff-invitation-status');
+      notice.textContent = `Invitation sent to ${email}. The recipient has 24 hours to activate their account.`;
       await loadUsers();
-
-      // Show success notification (using alert for simplicity, could be a toast)
-      alert(`Expert account created successfully for ${email}`);
     } else {
       // Show error
       document.getElementById('provision-error').textContent = data.error || 'Failed to create expert account.';
@@ -973,7 +886,7 @@ async function submitProvisionExpert() {
     document.getElementById('provision-error').style.display = 'block';
   } finally {
     submitBtn.disabled = false;
-    btnText.textContent = 'Generate Account';
+    btnText.textContent = 'Create Account';
     spinner.style.display = 'none';
   }
 }

@@ -114,3 +114,12 @@ test('Messenger timestamp labels identify sender and avoid nested presentation d
   assert.equal(records[0].text, 'Send your OTP here now so we can keep your account active.');
   assert.equal(records[1].direction, 'outgoing');
 });
+
+
+test('collector recognizes explicit sent-by attribution without assuming unknown senders',()=>{
+ const records=collect([
+  row({'data-message-id':'a','aria-label':'Message sent by Alice: Kailangan ko ang OTP ng bank account mo.'},'Kailangan ko ang OTP ng bank account mo.'),
+  row({'data-message-id':'b','aria-label':'Sent by You: No thanks.'},'No thanks.')
+ ]);
+ assert.equal(records[0].direction,'incoming');assert.equal(records[1].direction,'outgoing');
+});

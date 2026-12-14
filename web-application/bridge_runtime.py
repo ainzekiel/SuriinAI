@@ -25,7 +25,11 @@ def ensure_bridge_running():
         raise RuntimeError('Node.js 22+ is required to start the Supabase service')
     root = Path(__file__).resolve().parents[1]
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-    process = subprocess.Popen([node, '--env-file=' + str(root / '.env'), str(root / 'scripts/supabase-bridge.js')],
+    command = [node]
+    if (root / '.env').is_file():
+        command.append('--env-file=' + str(root / '.env'))
+    command.append(str(root / 'scripts/supabase-bridge.js'))
+    process = subprocess.Popen(command,
                                cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, creationflags=flags)
     for _ in range(80):

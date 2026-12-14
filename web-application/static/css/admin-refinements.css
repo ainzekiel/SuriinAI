@@ -93,3 +93,5 @@
  .analytics-print tr {break-inside:avoid;}
  .analytics-print .analytics-grid {grid-template-columns:1fr 1fr;}
 }
+
+#expert-release-dialog { margin:auto; inset:0; }

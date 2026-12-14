@@ -13,6 +13,7 @@
   const high = r => score(r)>=.7 || ['high','critical'].includes(normalize(r.ai_verdict));
   const today = (r,now=new Date()) => time(r.created_at)!==null && new Date(r.created_at).toISOString().slice(0,10)===now.toISOString().slice(0,10);
   const expertVerdict = r => {
+    if(normalize(r.status)==='dismissed')return null;
     const v=normalize(r.expert_verdict || r.expertVerdict);
     if (['confirmed scam','confirmed threat','scam'].includes(v)) return true;
     if (['verified safe','safe','legitimate'].includes(v)) return false;

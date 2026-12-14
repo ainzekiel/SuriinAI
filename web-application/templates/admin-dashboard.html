@@ -175,26 +175,18 @@
           <div class="reports-header"><h2 class="reports-header__title">Expert workload · Current</h2><a href="/admin-analytics#expert-performance">View workload details</a></div>
           <table class="reports-table"><thead><tr><th>Expert</th><th>Active cases</th></tr></thead><tbody id="admin-workload"></tbody></table>
         </section></div></div>        <section id="case-oversight" class="reports-section case-oversight" aria-labelledby="oversight-title">
-          <div class="reports-header"><h2 id="oversight-title" class="reports-header__title">Case Management</h2></div>
-          <div class="oversight-controls"><span id="oversight-count" aria-live="polite">Loading cases…</span><label for="oversight-filter">Status</label>
-            <select id="oversight-filter" class="role-select"><option value="all">All open</option><option value="unassigned">Unassigned</option><option value="investigating">Under investigation</option></select>
+          <div class="reports-header"><h2 id="oversight-title" class="reports-header__title">Case Management</h2><span id="oversight-count" aria-live="polite">Loading cases…</span></div>
+          <div class="oversight-controls" aria-label="Case list"><button type="button" class="btn btn--primary btn--sm" id="oversight-cases" aria-pressed="true">Cases</button><button type="button" class="btn btn--ghost btn--sm" id="oversight-requests" aria-pressed="false">Pending requests</button></div>
+          <div class="oversight-controls oversight-filterbar"><input type="search" class="form-input" id="oversight-search" placeholder="Search case reference or ID" aria-label="Search case reference or ID">
+            <div class="oversight-filter-pair"><label for="oversight-sort">Submitted</label><select id="oversight-sort" class="role-select"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></div>
+            <div class="oversight-filter-pair"><label for="oversight-filter">Status</label>
+            <select id="oversight-filter" class="role-select"><option value="closed">Resolved</option><option selected value="all">All cases</option><option value="unassigned">Unassigned</option><option value="investigating">Under investigation</option></select></div>
             <a id="oversight-owner-reset" href="/admin-dashboard#case-oversight" hidden>Show all experts</a>
           </div>
           <div class="table-scroll"><table class="reports-table"><thead><tr><th>Case reference</th><th>Status</th><th>Assigned expert</th><th>Time</th></tr></thead><tbody id="oversight-rows"></tbody></table></div>
-          <div class="oversight-controls"><button id="oversight-more" class="btn btn--ghost btn--sm" hidden>Show more</button></div>
+          <div class="oversight-controls"><button id="oversight-prev" class="btn btn--ghost btn--sm">Previous</button><span id="oversight-page" aria-live="polite"></span><button id="oversight-more" class="btn btn--ghost btn--sm">Next</button></div>
         </section>
-        <dialog id="case-drawer" class="case-drawer" aria-labelledby="case-title">
-          <header><div><h2>Case details</h2><p id="case-title"></p></div><button id="case-close" class="btn btn--ghost btn--sm" aria-label="Close case details">Close</button></header>
-          <div class="case-drawer-content">
-            <p id="case-meta"></p><p>Evidence and verdicts are read-only. Experts investigate and close cases.</p>
-            <h3>Anonymized evidence</h3><div id="case-evidence"></div><p id="case-verdict"></p>
-            <details class="case-history-section"><summary>Case and assignment history</summary><ul id="case-history"></ul><a id="case-audit-link" href="/admin-audit-logs">View in Audit Logs</a></details>
-            <form id="case-release-form" hidden><h3>Release assignment</h3><p>Returns this case to the unassigned queue. The previous expert will no longer be able to submit a verdict.</p>
-              <label for="case-release-reason">Reason for release (required)</label><textarea id="case-release-reason" required minlength="3" maxlength="1000"></textarea>
-              <button id="case-release-submit" class="btn btn--primary" disabled>Release assignment</button>
-            </form><p id="case-feedback" role="status" aria-live="polite"></p>
-          </div>
-        </dialog>
+        {% include 'partials/case-drawer.html' %}
       </main>
     </div>
   </div>
@@ -202,6 +194,7 @@
   <script>window.SURIIN_SUPABASE = {{ supabase_public_config | tojson }};</script>
   <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
+  <script src="/static/js/case-review.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
   <script src="/static/js/admin-metrics.js"></script>

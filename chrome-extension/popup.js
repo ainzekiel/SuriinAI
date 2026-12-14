@@ -148,10 +148,10 @@ const btnAdminOpenDashboard = document.getElementById('btn-admin-open-dashboard'
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
 
 /** The local Python backend endpoint */
-const API_ENDPOINT = 'http://127.0.0.1:5000/api/v1/scan';
+const API_ENDPOINT = SuriinWebOrigins[0] + '/api/v1/scan';
 
 /** Web app URL */
-const WEB_APP_URL = 'http://127.0.0.1:5000';
+const WEB_APP_URL = SuriinWebOrigins[0];
 
 /** Storage keys (keep in one place to avoid typos) */
 const STORAGE_KEY_ONBOARDED = 'suriin_onboarded';
@@ -317,6 +317,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (isInlineEmbed) {
     document.documentElement.classList.add('inline-embed');
     document.body.classList.add('inline-embed');
+    if(btnScanNew)btnScanNew.classList.add('hidden');
     window.addEventListener('message', (ev) => {
       const d = ev?.data;
       if (ev.source === window.parent && d?.type === 'SURIIN_TARGET_VISIBILITY') {
@@ -959,7 +960,7 @@ function attachEventListeners() {
     }
     const current = _mvChoices[_mvCursor];
     if (current?.verdict === 'confirm_scam' && (!current.reason || !current.notes.trim())) {
-      alert('Enter an expert explanation and recommended actions.');
+      showExtensionFeedback('Enter an expert explanation and recommended actions.');
       return;
     }
     const isLast = _mvCursor === _mvItems.length - 1;
@@ -1187,23 +1188,6 @@ async function handleAdminOpenAnalytics() {
   chrome.tabs.create({ url: `${WEB_APP_URL}/admin-analytics` });
 }
 
-async function extractViewportTextFromActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.id) throw new Error('No active tab found.');
-
-  try {
-    const response = await chrome.tabs.sendMessage(tab.id, { action: 'EXTRACT_TEXT', mode: 'auto' });
-    const text = response?.text ?? '';
-    return { text, url: tab.url || '' };
-  } catch {
-    const extractionResults = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => (document.body?.innerText ?? '').trim()
-    });
-    const text = extractionResults?.[0]?.result ?? '';
-    return { text, url: tab.url || '' };
-  }
-}
 
 /**
  * Refreshes UI elements that depend on user role.
@@ -1326,7 +1310,7 @@ async function selectMode(mode) {
   }
 
   if (mode === 'auto') {
-    chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' }).catch(console.warn);
+    chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' }).then(response => { if (response?.success === false) throw new Error('Unable to start'); }).catch(() => showAutoScanFeedback({message:'Auto Scan could not start. Reload the webpage, check your sign-in, and try again.', at:Date.now()}));
   } else {
     chrome.runtime.sendMessage({ action: 'STOP_AUTO_SCAN' }).catch(console.warn);
   }
@@ -1374,6 +1358,34 @@ function applyModeToUI(mode) {
 
 // ── SCAN ORCHESTRATION ────────────────────────────────────────────────────────
 
+async function startCurrentChat(tab) {
+  const url = new URL(tab.url || 'about:blank');
+  if (!['http:', 'https:', 'file:'].includes(url.protocol)) {
+    throw new Error('Open the conversation in a regular browser tab and scan from that tab.');
+  }
+  const target = {tabId:tab.id, frameIds:[0]};
+  const send = action => chrome.tabs.sendMessage(tab.id, {action}, {frameId:0});
+  try {
+    const pong = await send('PING');
+    if (!pong?.ready) throw new Error('The chat reader is still starting. Refresh the chat tab and try again.');
+  } catch (error) {
+    if (!/receiving end does not exist|could not establish connection/i.test(error.message)) throw error;
+    // An already-open tab may lack the listener after the extension is reloaded.
+    const bundle = chrome.runtime.getManifest().content_scripts.find(entry => entry.js.includes('content.js'));
+    try {
+      await chrome.scripting.executeScript({target, files:bundle.js});
+      if (!(await send('PING'))?.ready) throw new Error('Reader unavailable');
+    } catch (attachError) {
+      if (/cannot access|permission|not allowed/i.test(attachError.message)) {
+        throw new Error('Chrome blocked the chat reader. Check the extension’s Site access for this page, then refresh the chat tab.');
+      }
+      throw new Error('The chat reader could not start. Refresh the chat tab, open the conversation, and try again.');
+    }
+  }
+  // A lost acknowledgement can mean the scan already started. Never replay it.
+  return send('SCAN_CURRENT_CHAT');
+}
+
 async function handleScanTriggered() {
   if (isAuthenticated && isAdminRole(userRole) && viewAdminDiagnostics) {
     showView(viewAdminDiagnostics);
@@ -1392,12 +1404,7 @@ async function handleScanTriggered() {
 
     if (currentScanMode === 'manual') {
       // Phase 1: Start scan and get scanId
-      let startResp;
-      try {
-        startResp = await chrome.tabs.sendMessage(tab.id, { action: 'SCAN_CURRENT_CHAT' });
-      } catch {
-        throw new Error('Could not reach the page content script. Refresh the page and try again.');
-      }
+      const startResp = await startCurrentChat(tab);
 
       if (!startResp?.success || !startResp.scanId) {
         throw new Error(startResp?.error || 'Failed to start chat scan.');
@@ -1405,9 +1412,9 @@ async function handleScanTriggered() {
 
       const scanId = startResp.scanId;
 
-      // Phase 2: Poll for results (max 30 seconds)
+      // Phase 2: Poll while the bounded chat scan is working.
       let pollCount = 0;
-      const maxPolls = 60; // 60 * 500ms = 30 seconds
+      const maxPolls = 250; // bounded sequential chat scan: up to 125 seconds
       const pollInterval = 500; // 500ms between polls
 
       let resp = null;
@@ -1415,32 +1422,26 @@ async function handleScanTriggered() {
         await new Promise(r => setTimeout(r, pollInterval));
         pollCount++;
 
-        try {
-          const pollResp = await chrome.tabs.sendMessage(tab.id, {
-            action: 'GET_SCAN_RESULT',
-            scanId
-          });
-
-          if (pollResp?.success && pollResp.overallStatus) {
-            resp = pollResp;
-            break; // Got final result
-          }
-
-          if (pollResp?.success === false && pollResp.error) {
-            throw new Error(pollResp.error);
-          }
-
-          // Still pending, continue polling
-        } catch (e) {
-          console.warn('[SuriinAI] Poll error:', e);
-          // Continue polling, don't throw yet
+        const pollResp = await chrome.tabs.sendMessage(tab.id, {
+          action: 'GET_SCAN_RESULT',
+          scanId
+        }, {frameId:0});
+        if (pollResp?.success && pollResp.overallStatus) {
+          resp = pollResp;
+          break;
+        }
+        if (pollResp?.success === false && pollResp.error) {
+          throw new Error(pollResp.error);
         }
       }
 
       if (!resp) {
-        throw new Error('Chat scan timed out after 30 seconds.');
+        throw new Error('Chat scan did not finish within two minutes. Open a shorter conversation section and retry.');
       }
 
+      if (!resp.worstResult || Number(resp.totalBubblesScanned || 0) === 0) {
+        throw new Error(resp.error || 'No received messages could be analyzed. Open the conversation, check the sender labels, and retry.');
+      }
       const threatCount = Number(resp.threatCount || 0);
       const worstResult = resp.worstResult || null;
       const status = worstResult ? SuriinRisk.status(worstResult) : 'warning';
@@ -1544,7 +1545,7 @@ async function handleScanTriggered() {
 
     if (!sanitizedText || sanitizedText.trim().length < 5) {
       showLoadingState(false);
-      alert(
+      showExtensionFeedback(
         currentScanMode === 'highlight'
           ? 'No text selected. Please highlight some text on the page first.'
           : 'Could not extract text from this page.'
@@ -1579,7 +1580,7 @@ const scanResult = await callScanAPI(normalizedText);
     console.error('[SuriinAI] Scan error:', err);
     
     // Show real error to user
-    alert(`Scan Failed\n\n${err.message}\n\nPlease ensure:\n1. Flask backend is running (python app.py)\n2. Server is accessible at http://127.0.0.1:5000`);
+    showExtensionFeedback(`Scan could not finish. ${err.message}`);
   }
 }
 
@@ -1632,27 +1633,6 @@ async function callScanAPI(text) {
   }
 }
 
-/**
- * Generate a synthetic breakdown when API returns legacy format (no breakdown)
- * Used for backward compatibility with older API versions
- */
-function generateFallbackBreakdown(status) {
-  const breakdownMap = {
-    safe: {
-      ai_scam_result: { is_flagged: false, severity: 'safe', display_text: 'AI indicates no suspicious patterns.' },
-      official_watchlist: { is_flagged: false, severity: 'safe', display_text: 'No watchlist match found.' }
-    },
-    warning: {
-      ai_scam_result: { is_flagged: true, severity: 'warning', display_text: 'Suspicious language patterns detected.' },
-      official_watchlist: { is_flagged: false, severity: 'safe', display_text: 'No watchlist match found.' }
-    },
-    critical: {
-      ai_scam_result: { is_flagged: true, severity: 'warning', display_text: 'AI detected suspicious scam patterns.' },
-      official_watchlist: { is_flagged: true, severity: 'critical', display_text: 'Matched an official SEC/DTI watchlist item.' }
-    }
-  };
-  return breakdownMap[status] || breakdownMap.warning;
-}
 
 // ── RESULT RENDERING ──────────────────────────────────────────────────────────
 
@@ -1706,7 +1686,9 @@ function renderResult(result, originalText, opts = {}) {
   renderScanResults(result);
   renderConversationReview(result);
   const level = getRiskPresentation(result).level;
-  if (!isAdminRole(userRole) && ((result.conversation && isExpertRole() && result.conversation.coverage.analyzed > 0) || ['warning', 'critical'].includes(SuriinRisk.status(result)))) {
+  const usableResult = SuriinRisk.usable(result);
+  for (const button of [btnExpertReview,btnReportEvidence,btnConfirmScam,btnInvestigateFurther,btnVerifySafe]) { if(button)button.disabled=!usableResult; }
+  if (usableResult && !isAdminRole(userRole) && ((result.conversation && isExpertRole()) || ['warning', 'critical'].includes(SuriinRisk.status(result)))) {
     if (isExpertRole()) {
       btnConfirmScam.classList.remove('hidden');
       btnInvestigateFurther.classList.remove('hidden');
@@ -1764,7 +1746,7 @@ function getRiskPresentation(data) {
 }
 
 const SIGN_LABELS = {
-  advance_fee: 'Payment required to claim a prize', credential_request: 'Asks for your verification code',
+  advance_fee: 'Payment required to claim a prize', credential_request: 'Request for a private sign-in detail',
   guaranteed_return: 'Promise of guaranteed investment returns', urgency: 'Pressure to act quickly',
   scarcity: 'Limited-availability pressure', secrecy: 'Request to keep it secret',
   fear_threat: 'Threat of account restrictions or penalties', authority_claim: 'Claim to represent an official organization',
@@ -1809,7 +1791,9 @@ function getResultSummary(data) {
   const flagged = analysis ? analysis.is_scam === true : SuriinRisk.warning(data);
   const status = data.pipeline_status || data.status;
   const allSigns = getSupportedIndicators(data);
-  const signs = flagged && status !== 'INFORMATIONAL_WARNING' ? allSigns : [];
+  const grounded = analysis?.grounded_reasoning;
+  const eligibleSigns = grounded ? allSigns.filter(s => grounded.supported_signs?.includes(s.name)) : allSigns;
+  const signs = flagged && status !== 'INFORMATIONAL_WARNING' ? eligibleSigns : [];
   const category = data.scam_type || analysis?.scam_type || data.ai_scan?.scam_type;
   const titles = {credential_phishing:'Possible phishing scam',investment:'Possible investment scam',
     prize_advance_fee:'Possible prize scam',job_task:'Possible job or task scam',shopping:'Possible shopping scam',
@@ -1826,16 +1810,25 @@ function getResultSummary(data) {
     reason:'A business name matches an advisory record. A mention alone does not prove a scam attempt.',
     advice:'Read the official advisory and verify any offer through an independently obtained contact.',signs:[]};
   if (flagged) {
-    let reason = 'The message resembles a scam pattern, but no specific wording was confirmed.';
+    let reason = 'The model flagged this message for review. The scan could not identify a specific phrase to explain the warning.';
     if (signs.some(item => item.name === 'advance_fee')) reason = 'Asks you to pay before receiving a prize.';
-    else if (signs.some(item => item.name === 'credential_request')) reason = 'The message asks for your verification code.';
+    else if (signs.some(item => item.name === 'credential_request')) reason = 'The sender requests a private sign-in detail, such as a verification code or password.';
     else if (signs.some(item => item.name === 'guaranteed_return')) reason = 'The message promotes an investment with guaranteed returns.';
     else if (signs.some(item => item.name === 'fear_threat')) reason = 'The message uses a threat of account restrictions to pressure you.';
     else if (signs.some(item => ['urgency','scarcity','secrecy'].includes(item.name))) reason = 'The message uses pressure or secrecy that deserves a closer check.';
+    else if (signs.length) reason = signs[0].label + '. See the quoted wording below.';
+    const credentialOnly = signs.some(item => item.name === 'credential_request') &&
+      category === 'prize_advance_fee' && !signs.some(item => item.name === 'advance_fee');
     const advice = category === 'credential_phishing' || signs.some(item => item.name === 'credential_request')
       ? 'Don’t share passwords or codes. Verify the request through an official contact you find yourself.'
       : 'Don’t pay or share codes. Verify through an official contact.';
-    return {title:titles[category] || 'Possible scam',reason,advice,signs};
+    if (grounded) {
+      const title = titles[grounded.supported_category] ||
+        (signs.some(s => s.name === 'credential_request') ? 'Private sign-in detail requested' : 'Possible scam');
+      return {title,reason:grounded.reason,advice:signs.some(s => s.name === 'credential_request')
+        ? advice : 'Verify the request through an official contact before sharing information or paying.',signs};
+    }
+    return {title:credentialOnly ? 'Private sign-in detail requested' : titles[category] || 'Possible scam',reason,advice,signs};
   }
   if (Number(data.breakdown?.layer_2_url_score) > 0 && ['MEDIUM','HIGH','CRITICAL'].includes(level)) return {
     title:'Suspicious link patterns',reason:'The link contains patterns that deserve a closer check. The destination has not been verified.',
@@ -1846,7 +1839,7 @@ function getResultSummary(data) {
   if (status === 'TRUSTED_DOMAIN_MATCH') return {title:'Trusted-domain match',
     reason:'The hostname matches a registry record. The page and sender were not verified.',
     advice:'Confirm any request through an official channel before paying or sharing private information.',signs:[]};
-  return {title:'No clear scam signs found',reason:'This scan found no clear warning signs. It does not verify the sender or offer.',
+  return {title:'No clear scam signs found',reason:grounded?.reason || 'This scan found no clear warning signs. It does not verify the sender or offer.',
     advice:'Stay cautious with unexpected requests for money, passwords, or codes.',signs:[]};
 }
 
@@ -1858,7 +1851,7 @@ function renderIndicatorList(id, signs, limit = signs.length) {
     const item = document.createElement('li');
     const label = document.createElement('span');
     label.className = 'indicator-label';
-    label.textContent = ({advance_fee:'Upfront payment', urgency:'Time pressure', credential_request:'Verification code request'}[sign.name] || sign.label) + ':';
+    label.textContent = ({advance_fee:'Upfront payment', urgency:'Time pressure', credential_request:'Private sign-in detail'}[sign.name] || sign.label) + ':';
     const quote = document.createElement('blockquote');
     const text = sign.text.trim().replace(/\s+/g,' ');
     const excerpt = (sign.name === 'advance_fee' ? /(?:₱|PHP\s*)[\d,]+(?:\.\d+)?\s+(?:processing|release|claim|registration)\s+fee/i.exec(text)?.[0] : sign.name === 'urgency' ? /offer\s+expires\s+today/i.exec(text)?.[0] : null) || text;
@@ -1905,20 +1898,6 @@ function setCardState(id, state, badge, detail) {
   card.querySelector('.layer-detail').textContent = detail || '';
 }
 
-function renderFlagsList(flags, reason) {
-  const container = document.getElementById('threat-flags');
-  const list = document.getElementById('threat-flags-list');
-  if (!container || !list) return;
-  list.replaceChildren();
-  const items = Array.isArray(flags) ? flags.filter(flag => typeof flag === 'string' && flag.trim()) : [];
-  container.hidden = items.length === 0 && !reason;
-  document.getElementById('scan-reason').textContent = reason || '';
-  for (const flag of items) {
-    const item = document.createElement('li');
-    item.textContent = flag;
-    list.appendChild(item);
-  }
-}
 
 function renderScanResults(data) {
   updateGaugeUI(data);
@@ -1996,7 +1975,7 @@ function renderScanResults(data) {
       ? 'Message checks were not run for this result.' : 'Message checks did not return a result. Try scanning again.');
   } else {
     const reasons = {advance_fee:'Asks for payment before releasing a prize.',
-      credential_request:'Asks for your verification code.',urgency:'Pressures you to act quickly.',
+      credential_request:'Requests a private sign-in detail.',urgency:'Pressures you to act quickly.',
       scarcity:'Claims availability is limited.',secrecy:'Asks you to keep the request secret.',
       guaranteed_return:'Promises guaranteed investment returns.',fear_threat:'Uses threats to pressure you.',
       authority_claim:'Claims to represent an authority.',social_proof:'Uses claims of other people’s success to persuade you.',
@@ -2005,8 +1984,8 @@ function renderScanResults(data) {
     const explanation = supported.map(item=>reasons[item.name]).filter(Boolean).slice(0,3).join(' ');
     setCardState('layer3-card',analysis.is_scam ? 'orange' : 'neutral',
       analysis.is_scam ? 'Scam warning signs found' : 'No strong warning signs found',
-      analysis.is_scam ? explanation || 'The wording resembles a scam pattern, but no specific passage was confirmed.'
-        : 'The assessed wording did not trigger strong scam indicators. This does not establish that the message is trustworthy.');
+      analysis.grounded_reasoning?.reason || (analysis.is_scam ? explanation || 'The model flagged this message. No supporting phrase was extracted.'
+        : 'The assessed wording did not trigger strong scam indicators. This does not establish that the message is trustworthy.'));
   }
 
 }
@@ -2015,19 +1994,6 @@ function renderSecurityScanResults(result) {
   renderScanResults(result);
 }
 
-/**
- * Get emoji badge based on severity
- * @param {string} severity - 'safe' | 'warning' | 'critical'
- * @returns {string} emoji
- */
-function getEmojiForSeverity(severity) {
-  const emojiMap = {
-    safe: '🟢',
-    warning: '🟡',
-    critical: '🔴'
-  };
-  return emojiMap[severity] || '⚪';
-}
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  REPORT FORM LOGIC (Flows A & B)
@@ -2054,6 +2020,7 @@ function renderReportEvidence(id, fallback) {
 }
 
 function openReportForm(type) {
+  if (!SuriinRisk.usable(lastScanData)) { showExtensionFeedback('No completed scan is available to report. Please scan a message first.'); return; }
   const confidencePct = Math.round((lastScanData.confidence ?? 0) * 100);
   const truncatedUrl = lastScanData.url.length > 40
     ? lastScanData.url.substring(0, 37) + '…'
@@ -2131,7 +2098,7 @@ async function handleReportSubmit(type) {
   const suspectHandle = isCritical
     ? document.getElementById('report-suspect-handle').value.trim()
     : document.getElementById('review-suspect-handle').value.trim();
-  const finalSuspect = suspectHandle ? suspectHandle : 'Unknown suspect';
+  const finalSuspect = suspectHandle || 'Anonymous';
 
   // Disable button and show loading
   submitBtn.disabled = true;
@@ -2260,13 +2227,13 @@ async function handleReportSubmit(type) {
         } else {
           submitBtn.disabled = false;
           submitBtn.textContent = originalText;
-          alert('Submission failed: ' + (response?.error || 'Unknown error'));
+          showExtensionFeedback('Submission failed: ' + (response?.error || 'Unknown error'));
         }
       } catch (e) {
         console.error('[SuriinAI] handleReportSubmit error during background message:', e);
         submitBtn.disabled = false;
         submitBtn.textContent = originalText;
-        alert('Error: ' + e.message);
+        showExtensionFeedback('Error: ' + e.message);
       }
     });
   } catch (err) {
@@ -2411,11 +2378,11 @@ async function handleExpertConfirmSubmit() {
   const reasonField = document.getElementById('expert-threat-reason');
   const verdictReason = reasonField.value.trim();
   if (!verdictReason || !remediationPlan) {
-    alert('Enter an expert explanation and recommended actions.');
+    showExtensionFeedback('Enter an expert explanation and recommended actions.');
     (verdictReason ? document.getElementById('expert-remediation-plan') : reasonField).focus();
     return;
   }
-  const finalSuspect = suspectHandle ? suspectHandle : 'Unknown suspect';
+  const finalSuspect = suspectHandle || 'Anonymous';
 
   submitBtn.disabled = true;
   const originalText = submitBtn.textContent;
@@ -2487,13 +2454,13 @@ async function handleExpertConfirmSubmit() {
       if (isInlineEmbed) notifyInlineSuccess('confirm_scam');
     } else {
       const failed = responses.find((r) => !r?.success);
-      alert('Failed to confirm scam: ' + (failed?.error || 'Unknown error'));
+      showExtensionFeedback('Failed to confirm scam: ' + (failed?.error || 'Unknown error'));
       submitBtn.disabled = false;
       submitBtn.textContent = originalText;
     }
   } catch (err) {
     console.error('[SuriinAI] Expert confirmation error:', err);
-    alert('Failed to confirm scam. Please try again.');
+    showExtensionFeedback('Failed to confirm scam. Please try again.');
     submitBtn.disabled = false;
     submitBtn.textContent = originalText;
   }
@@ -2665,12 +2632,12 @@ async function handleExpertSafeSubmit() {
       if (isInlineEmbed) notifyInlineSuccess('verify_safe');
     } else {
       const failed = responses.find((r) => !r?.success);
-      alert('Failed to mark as verified safe: ' + (failed?.error || 'Unknown error'));
+      showExtensionFeedback('Failed to mark as verified safe: ' + (failed?.error || 'Unknown error'));
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = originalText; }
     }
   } catch (err) {
     console.error('[SuriinAI] Verified safe error:', err);
-    alert('Failed to submit. Please try again.');
+    showExtensionFeedback('Failed to submit. Please try again.');
     if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = originalText; }
   }
 }
@@ -2876,7 +2843,7 @@ async function _mvSubmitAll() {
   }
 
   if (payloads.length === 0) {
-    alert('Please choose a verdict for at least one text before submitting.');
+    showExtensionFeedback('Please choose a verdict for at least one text before submitting.');
     if (nextBtn) { nextBtn.disabled = false; nextBtn.textContent = 'Submit All'; }
     return;
   }
@@ -2902,12 +2869,12 @@ async function _mvSubmitAll() {
       if (isInlineEmbed) notifyInlineSuccess('multi_verdict');
     } else {
       const failed = responses.find((r) => !r?.success);
-      alert('Some reports failed: ' + (failed?.error || 'Unknown error'));
+      showExtensionFeedback('Some reports failed: ' + (failed?.error || 'Unknown error'));
       if (nextBtn) { nextBtn.disabled = false; nextBtn.textContent = 'Submit All'; }
     }
   } catch (err) {
     console.error('[SuriinAI] Multi-verdict submit error:', err);
-    alert('Failed to submit reports. Please try again.');
+    showExtensionFeedback('Failed to submit reports. Please try again.');
     if (nextBtn) { nextBtn.disabled = false; nextBtn.textContent = 'Submit All'; }
   }
 }
@@ -3017,14 +2984,14 @@ async function handleInvestigateSubmit() {
       if (isInlineEmbed) notifyInlineSuccess('investigate');
     } else {
       const failed = responses.find((r) => !r?.success);
-      alert('Failed to start investigation: ' + (failed?.error || 'Unknown error'));
+      showExtensionFeedback('Failed to start investigation: ' + (failed?.error || 'Unknown error'));
       formElements.forEach(el => el.style.display = '');
       submitBtn.disabled = false;
       submitBtn.textContent = originalText;
     }
   } catch (err) {
     console.error('[SuriinAI] Investigation start error:', err);
-    alert('Failed to start investigation. Please try again.');
+    showExtensionFeedback('Failed to start investigation. Please try again.');
     formElements.forEach(el => el.style.display = '');
     submitBtn.disabled = false;
     submitBtn.textContent = originalText;
@@ -3054,6 +3021,20 @@ function openExpertResolved() {
 
 /** In-memory cache of the last-loaded notifications (used for mark-all) */
 let _cachedNotifications = [];
+let inboxVersion = 0;
+let inboxPolling = false;
+let inboxWrites = 0;
+
+async function refreshVisibleInbox() {
+  if (document.hidden || !isAuthenticated || inboxPolling || inboxWrites) return;
+  inboxPolling = true;
+  try {
+    if (viewNotifications?.getClientRects().length) await loadNotifications(true);
+    else await checkNotificationBadge();
+  } finally { inboxPolling = false; }
+}
+setInterval(refreshVisibleInbox, 10000);
+document.addEventListener('visibilitychange', refreshVisibleInbox);
 
 /**
  * Checks for unread notifications via the background script
@@ -3061,8 +3042,10 @@ let _cachedNotifications = [];
  * Only counts notifications where isRead === false.
  */
 async function checkNotificationBadge() {
+  const version = inboxVersion;
   try {
     const response = await chrome.runtime.sendMessage({ action: 'CHECK_NOTIFICATIONS' });
+    if (version !== inboxVersion) return;
     if (response?.success) {
       const all = response.notifications || [];
       // Apply same role filter so badge only counts role-relevant unread
@@ -3103,14 +3086,18 @@ function _filterNotificationsByRole(notifications) {
 /**
  * Loads and renders the recipient's inbox, including older unread notices.
  */
-async function loadNotifications() {
+async function loadNotifications(background = false) {
+  const version = ++inboxVersion;
   try {
     const response = await chrome.runtime.sendMessage({ action: 'CHECK_NOTIFICATIONS' });
+    if (version !== inboxVersion) return;
     if (!response?.success) throw new Error(response?.error || 'Notifications unavailable');
     const raw = response.notifications || [];
 
     // Keep every returned notice available to read and acknowledge.
     const filtered = _filterNotificationsByRole(raw);
+    if (background && !document.getElementById('notif-feedback') &&
+        JSON.stringify(filtered) === JSON.stringify(_cachedNotifications)) return;
     _cachedNotifications = filtered;
 
     notifList.innerHTML = '';
@@ -3150,19 +3137,15 @@ async function loadNotifications() {
         </div>
       `;
 
-      // Individual mark-as-read button
       const markBtn = item.querySelector('.notif-item__mark-read');
-      if (markBtn) {
-        // Hide button for already read notifications
-        if (notif.isRead) {
-          markBtn.style.display = 'none';
-        }
-        markBtn.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          if (notif.isRead) return;
-          await _markOneRead(item, notif);
-        });
-      }
+      const label = notif.isRead ? 'Mark as unread' : 'Mark as read';
+      markBtn.title = label;
+      markBtn.setAttribute('aria-label', label);
+      markBtn.lastChild.textContent = ' ' + label;
+      markBtn.addEventListener('click', async e => {
+        e.stopPropagation();
+        await _markOneRead(item, notif, !notif.isRead);
+      });
 
       // Click anywhere on item → mark as read + open dashboard with report_id
       item.addEventListener('click', async () => {
@@ -3196,29 +3179,29 @@ function notificationError(message) {
   if (!feedback) { feedback = document.createElement('p'); feedback.id = 'notif-feedback'; feedback.setAttribute('role', 'status'); notifList.before(feedback); }
   feedback.textContent = message;
 }
-async function _markOneRead(itemEl, notif) {
-  if (!notif.id || notif.isRead) return;
-  const button = itemEl.querySelector('.notif-item__mark-read');
+async function _markOneRead(itemEl, notif, read = true) {
+  if (!notif.id || Boolean(notif.isRead) === read) return;
+  await updateInboxReceipt(itemEl.querySelector('.notif-item__mark-read'),
+    { action: 'MARK_NOTIFICATION_READ', notificationId: notif.id, read });
+}
+
+async function handleMarkAllNotificationsRead() {
+  await updateInboxReceipt(btnMarkAllNotif, { action: 'MARK_ALL_NOTIFICATIONS_READ' });
+}
+
+async function updateInboxReceipt(button, message) {
+  inboxVersion++;
+  inboxWrites++;
   if (button) button.disabled = true;
   try {
-    const response = await chrome.runtime.sendMessage({ action: 'MARK_NOTIFICATION_READ', notificationId: notif.id });
-    if (!response?.success) throw new Error(response?.error || 'Update failed');
-    notif.isRead = true; itemEl.classList.add('is-read');
-    itemEl.querySelector('.notif-item-dot')?.remove();
-    if (button) button.style.display = 'none';
-    _updateBadgeCount(_cachedNotifications.filter(n => !n.isRead).length);
-    btnMarkAllNotif?.classList.toggle('hidden', !_cachedNotifications.some(n => !n.isRead));
-  } catch (_) { notificationError('Could not mark as read. Please retry.'); }
-  finally { if (button) button.disabled = false; }
-}
-async function handleMarkAllNotificationsRead() {
-  if (btnMarkAllNotif) btnMarkAllNotif.disabled = true;
-  try {
-    const response = await chrome.runtime.sendMessage({ action: 'MARK_ALL_NOTIFICATIONS_READ' });
+    const response = await chrome.runtime.sendMessage(message);
     if (!response?.success) throw new Error(response?.error || 'Update failed');
     await loadNotifications();
-  } catch (_) { notificationError('Could not mark all as read. Please retry.'); }
-  finally { if (btnMarkAllNotif) btnMarkAllNotif.disabled = false; }
+  } catch (_) { notificationError('Could not update notifications. Please retry.'); }
+  finally {
+    inboxWrites--;
+    if (button) button.disabled = false;
+  }
 }
 
 function formatTimeAgo(isoString) {
@@ -3272,6 +3255,7 @@ function applyAuthStateToUI(authenticated) {
 
   } else {
     // — Guest Mode —
+    inboxVersion++;
     _cachedNotifications = [];
     _updateBadgeCount(0);
     if (notifList) notifList.innerHTML = '';
@@ -3345,7 +3329,7 @@ async function handleConsentAgree() {
   await chromeStorageSet({ [STORAGE_KEY_SCAN_MODE]: 'auto' });
   syncRadioUI('auto');
   applyModeToUI('auto');
-  chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' }).catch(console.warn);
+  chrome.runtime.sendMessage({ action: 'START_AUTO_SCAN' }).then(response => { if (response?.success === false) throw new Error('Unable to start'); }).catch(() => showAutoScanFeedback({message:'Auto Scan could not start. Reload the webpage, check your sign-in, and try again.', at:Date.now()}));
 
   console.log('[SuriinAI] Auto-Scan consent granted, mode activated.');
 }
@@ -3473,12 +3457,14 @@ function withConversationReport(payload) {
 }
 
 async function sendReportPayload(payload) {
+  const manualSender = payload.data.sourceIdentifier;
   const anonymous = withConversationReport(payload);
   if (!lastScanData?.conversation) return chrome.runtime.sendMessage(anonymous);
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   const response = tab && await chrome.tabs.sendMessage(tab.id, {action:'REDACT_CONVERSATION_REPORT',
     scanToken:lastScanData.conversation.scan_token, payload:anonymous});
   if (!response?.success) throw new Error('Please rescan this chat before reporting.');
+  response.payload.data.sourceIdentifier = manualSender || 'Anonymous';
   response.payload.data.reportKeys = lastScanData.conversation.report_keys;
   return chrome.runtime.sendMessage(response.payload);
 }
@@ -3500,7 +3486,7 @@ function conversationCoverage(c) {
 }
 
 function conversationFindings(item) {
-  const labels = {advance_fee:'Payment required to claim a prize.', credential_request:'Asks for your verification code.',
+  const labels = {advance_fee:'Payment required to claim a prize.', credential_request:'Requests a private sign-in detail.',
     urgency:'Pressures you to act quickly.', scarcity:'Claims the offer is running out.', secrecy:'Asks you to keep the request secret.',
     guaranteed_return:'Promises guaranteed returns.', fear_threat:'Threatens a consequence if you do not act.',
     authority_claim:'Claims to represent an authority.', social_proof:'Uses other people’s supposed success as persuasion.',
@@ -3590,4 +3576,20 @@ function reportedScanText() {
   if (!lastScanData.conversation) return lastScanData.rawText || lastScanData.text;
   return JSON.stringify([lastScanData.conversation.scan_token,
     lastScanData.conversation.messages.map(r => [r.message_id, r.sender_id, r.text])]);
+}
+
+// Surface background auto-scan failures inside the extension, without page overlays.
+function showAutoScanFeedback(value) {
+  let notice = document.getElementById('auto-scan-feedback');
+  if (!notice) { notice = document.createElement('p'); notice.id = 'auto-scan-feedback'; notice.setAttribute('role', 'alert'); notice.style.cssText = 'padding:12px;color:var(--text-primary, #fff);background:#642f39;border-radius:8px;'; (viewMain || document.body).append(notice); }
+  notice.hidden = !value || Date.now() - value.at > 10 * 60 * 1000;
+  notice.textContent = value?.message || '';
+}
+chrome.storage.local.get('suriin_auto_scan_error').then(data => showAutoScanFeedback(data.suriin_auto_scan_error)).catch(() => showAutoScanFeedback({message:'Unable to read scan status. Reopen the extension and retry.', at:Date.now()}));
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.suriin_auto_scan_error) showAutoScanFeedback(changes.suriin_auto_scan_error.newValue); });
+
+function showExtensionFeedback(message) {
+ let panel=document.getElementById('extension-feedback');
+ if(!panel){panel=document.createElement('div');panel.id='extension-feedback';panel.className='extension-feedback';panel.setAttribute('role','alert');panel.tabIndex=-1;const text=document.createElement('p');text.dataset.feedbackMessage='';const close=document.createElement('button');close.type='button';close.textContent='Dismiss';close.onclick=()=>panel.hidden=true;panel.append(text,close);document.body.append(panel);}
+ panel.querySelector('[data-feedback-message]').textContent=String(message);panel.hidden=false;panel.focus();
 }

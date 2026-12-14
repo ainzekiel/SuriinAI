@@ -9,8 +9,9 @@
   function parseAttribution(label) {
     const timed = label.match(/^At\s+.+?,\s*([^:]+):\s*/i);
     const sent = label.match(/^(.+?) sent(?: a message)?(?:[,:]|\s|$)/i);
-    const name = (timed?.[1] || sent?.[1] || '').trim();
-    return name ? { name, self: /^(you|yourself)$/i.test(name) } : null;
+    const by = label.match(/^(?:Message sent by|Sent by)\s+([^:]+?)(?::|$)/i);
+    const name = (timed?.[1] || sent?.[1] || by?.[1] || '').trim();
+    return name ? { name, self: /^(you|yourself|ikaw)$/i.test(name) } : null;
   }
   function collect(root, id, previous = new Map()) {
     const candidates = [...root.querySelectorAll(rows)].filter(n => !n.closest(excluded));

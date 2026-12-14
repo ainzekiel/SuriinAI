@@ -41,13 +41,13 @@ test('manual scan returns one conversation and no per-message marks or overlays,
   Object.assign(h,{location:{href:'https://chat/t/1'}, _manualScanActive:false,
     SuriinAutoConversation:{stop(){}, identity:()=>"chat", reportKey:async()=>"a".repeat(64)},getActiveChatThreads:()=>[{}],resetSuriinScanState(){},_makeChatThreadKey:()=> 'chat',
     SuriinMessageCollector:{collect:()=>[message('1','hello'),message('2','send your OTP', 'incoming','bob'),message('3','https://bad.xyz','outgoing','self')]},
-    _callBackgroundScan:async text=> {sent.push(text);return {success:true,final_risk_score:75,risk_level:'HIGH',indicators:[{text:'send your OTP',name:'credential_request'}]};}
+    SuriinConversation:{defaults:{pipeline:'test'}}, chrome:{runtime:{sendMessage:async ({action,snapshot})=> {assert.equal(action,'SCAN_MANUAL_TARGET'); sent.push(snapshot);return {success:true,final_risk_score:75,risk_level:'HIGH',indicators:[{text:'send your OTP',name:'credential_request'}]};}}}
   });
   const source=read('content'); const start=source.indexOf('const _manualEvidenceNodes'); const end=source.indexOf('\n// ',start);
   vm.runInContext(source.slice(start,end),h);
   const r=await h.scanCurrentChatAndHighlight();
   assert.equal(r.conversation.evidence_items.length,1); assert.equal(r.marks.length,0); assert.equal(r.flaggedResults.length,0);
-  assert.equal(r.conversation.coverage.analyzed,2); assert.equal(sent.includes('https://bad.xyz'),false);
+  assert.equal(r.conversation.coverage.analyzed,2); assert.equal(sent.length,2); assert.ok(sent.every(s=>s.target.direction==='incoming' && s.context.every(r=>r.sender_id===s.target.sender_id && r.order<s.target.order))); assert.ok(!JSON.stringify(sent).includes('https://bad.xyz'));
 });
 test('all report actions retain a single summary and original evidence items', () => {
   const h=harness(); const source=read('popup'); const start=source.indexOf('function withConversationReport('); const end=source.indexOf('function renderConversationReview(',start);
@@ -141,7 +141,7 @@ test('coverage stays short, failure and context notices only appear when applica
   assert.doesNotMatch(h.conversationCoverage({analyzed:4,outgoing:8}),/context/);
   const findings=h.conversationFindings({support:[{name:'urgency',text:'act now'},{technique:'urgency',text:'Repeated full message '.repeat(10)},{name:'credential_request',text:'send your OTP'}]});
   assert.equal(findings.length,2);assert.equal(findings[0].quote,'act now');
-  assert.equal(findings[1].reason,'Asks for your verification code.');
+  assert.equal(findings[1].reason,'Requests a private sign-in detail.');
 });
 test('anonymous scan API request has redacted text only and no user identity or conversation identifiers', async () => {
   const h=harness(), sent=[];
@@ -160,8 +160,8 @@ test('complete manual result and persisted snapshot contain no original platform
     {...message('mid.222222222222222','My name is Jane Doe','outgoing','self'),sender_name:'Jane Doe',order:2}];
   Object.assign(h,{location:{href:'https://messenger.com/t/999999999999999'},_manualScanActive:false,
     SuriinAutoConversation:{stop(){}, identity:()=>"chat", reportKey:async()=>"a".repeat(64)},getActiveChatThreads:()=>[root],resetSuriinScanState(){},_makeChatThreadKey:()=> 'thread:999999999999999',
-    SuriinMessageCollector:{collect:()=>records},_callBackgroundScan:async text=>{sent.push(text);return {success:true,final_risk_score:75,risk_level:'HIGH',indicators:[{name:'credential_request',text:'send your OTP'}]};},
-    chrome:{runtime:{sendMessage:async data=>{if(data.action === 'STORE_ANONYMOUS_SCAN_RESULT') saved.push({['suriin_scan_result_'+data.scanId]:data.result});}}}});
+    SuriinMessageCollector:{collect:()=>records},SuriinConversation:{defaults:{pipeline:'test'}},
+    chrome:{runtime:{sendMessage:async data=>{if(data.action === 'SCAN_MANUAL_TARGET'){sent.push(data.snapshot);return {success:true,final_risk_score:75,risk_level:'HIGH',indicators:[{name:'credential_request',text:'send your OTP'}]};} if(data.action === 'STORE_ANONYMOUS_SCAN_RESULT') saved.push({['suriin_scan_result_'+data.scanId]:data.result});}}}});
   const source=read('content'),start=source.indexOf('const _manualEvidenceNodes');
   vm.runInContext(source.slice(start,source.indexOf('\n// ',start)),h);
   const runner=source.indexOf('async function _runChatScanAsync(');
@@ -209,4 +209,22 @@ test('report serialization preserves direction instead of attributing own replie
  assert.equal(report.evidence_items[0].sender_id,'outgoing');
  assert.equal(report.evidence_items[1].direction,'incoming');
  assert.equal(report.evidence_items[1].sender_id,'participant_1');
+});
+
+
+test('manual chat reports no received targets explicitly and restores enabled auto monitoring',async()=>{
+ const h=harness();let resumed=0;
+ Object.assign(h,{location:{href:'https://chat/t/1'},_autoScanObserverActive:true,startAutoScanObserver:()=>{resumed++;},
+ SuriinAutoConversation:{stop(){},identity:()=>"chat"},getActiveChatThreads:()=>[{}],resetSuriinScanState(){},
+ SuriinMessageCollector:{collect:()=>[message('1','My own message','outgoing','self')]}});
+ const source=read('content'),start=source.indexOf('const _manualEvidenceNodes');vm.runInContext(source.slice(start,source.indexOf('\n// ',start)),h);
+ await assert.rejects(h.scanCurrentChatAndHighlight(),/No received messages/);assert.equal(resumed,1);
+});
+test('manual chat bounds recent incoming targets and retains omitted coverage',async()=>{
+ const h=harness();let count=0;
+ Object.assign(h,{location:{href:'https://chat/t/1'},SuriinAutoConversation:{stop(){},identity:()=>"chat",reportKey:async()=>"a".repeat(64)},getActiveChatThreads:()=>[{}],resetSuriinScanState(){},
+ SuriinMessageCollector:{collect:()=>Array.from({length:20},(_,i)=>message(String(i+1),'Incoming '+i))},SuriinConversation:{defaults:{pipeline:'test'}},
+ chrome:{runtime:{sendMessage:async()=>{count++;return {success:true,risk_level:'SAFE',final_risk_score:0};}}}});
+ const source=read('content'),start=source.indexOf('const _manualEvidenceNodes');vm.runInContext(source.slice(start,source.indexOf('\n// ',start)),h);
+ const result=await h.scanCurrentChatAndHighlight();assert.equal(count,12);assert.equal(result.conversation.coverage.omitted,8);assert.equal(result.conversation.coverage.analyzed,12);
 });

@@ -168,7 +168,7 @@
       <!-- Main Content -->
       <main class="dashboard-main">
         <h1 class="dashboard-title">Threat Intelligence & Training Data</h1>
-        <p class="dashboard-subtitle">Official SEC/DTI intelligence and AI training corpus management</p>
+        <p class="dashboard-subtitle">Official SEC and DTI intelligence lists</p>
 
         <div class="collection-panel">
           <div class="collection-toolbar">
@@ -183,11 +183,10 @@
         <div class="user-tabs" style="margin-bottom:24px;">
           <button class="user-tab user-tab--active" data-intelligence-tab="blacklist">Blacklist</button>
           <button class="user-tab" data-intelligence-tab="whitelist">Whitelist</button>
-          <button class="user-tab" data-intelligence-tab="corpus">AI Training Corpus <span id="corpus-count">0</span></button>
         </div>
         <section id="blacklist-section" class="intelligence-section" style="display:block;">
           <div class="section-header" style="display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin-bottom:16px;">
-            <h2 class="section-title">Blacklist</h2>
+            <h2 class="section-title">Blacklist</h2><p>Open the source document or its list/index to verify an entry. Publisher websites may be temporarily unavailable.</p>
             <label for="blacklist-source">Source</label>
             <select id="blacklist-source" class="dashboard-filter-select">
               <option value="ALL">All Sources</option><option>SEC</option><option>DTI</option><option>BSP</option>
@@ -195,7 +194,7 @@
             </select>
           </div>
           <div class="table-responsive" style="overflow-x:auto; border:1px solid var(--clr-border); border-radius:12px;">
-            <table class="reports-table"><thead><tr><th>Entity Name</th><th>Domain</th><th>Source</th><th>Reason</th><th>Risk Score</th><th>Evidence</th></tr></thead><tbody id="blacklist-tbody"></tbody></table>
+            <table class="reports-table"><thead><tr><th>Entity Name</th><th>Domain</th><th>Source</th><th>Reason</th><th>Evidence</th></tr></thead><tbody id="blacklist-tbody"></tbody></table>
           </div>
           <div style="display:flex; align-items:center; gap:16px; padding:16px 0;">
             <button id="blacklist-prev" class="btn btn--ghost btn--sm" disabled>Previous</button>
@@ -219,55 +218,6 @@
             <button id="whitelist-prev" class="btn btn--ghost btn--sm" disabled>Previous</button>
             <span id="whitelist-status" role="status"></span>
             <button id="whitelist-next" class="btn btn--ghost btn--sm" disabled>Next</button>
-          </div>
-        </section>
-        <!-- Training Corpus Section -->
-        <section id="corpus-section" class="intelligence-section" style="display: none;">
-          <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-md); flex-wrap: wrap; gap: var(--space-sm);">
-            <h2 class="section-title">AI Training Corpus</h2>
-            <button id="btn-export-jsonl" class="btn btn--primary">
-              <span>📥</span>
-              <span>Export Corpus</span>
-            </button>
-          </div>
-
-          <!-- Migration Status -->
-          <div id="migration-status" class="alert alert--info" style="display: none; margin-bottom: var(--space-md); padding: var(--space-md); background: rgba(62, 207, 207, 0.1); border: 1px solid rgba(62, 207, 207, 0.3); border-radius: var(--radius-md);">
-            <span id="migration-message">Migrating data...</span>
-          </div>
-
-          <!-- Corpus Table -->
-          <div class="table-responsive" style="border: 1px solid var(--clr-border); border-radius: var(--radius-lg); overflow: hidden;">
-            <table class="reports-table" id="corpus-table" style="table-layout: fixed; width: 100%;">
-              <thead>
-                <tr>
-                  <th style="width: 50%;">Anonymized Text</th>
-                  <th style="width: 25%;">Classification</th>
-                  <th style="width: 25%;">Date</th>
-                </tr>
-              </thead>
-              <tbody id="corpus-tbody">
-                <tr class="skeleton-row"><td colspan="3"><div class="skeleton-cell" style="background: linear-gradient(90deg, rgba(255,255,255,0.15) 25%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.15) 75%); background-size: 600px 100%; height: 16px; border-radius: 4px;"></div></td></tr>
-                <tr class="skeleton-row"><td colspan="3"><div class="skeleton-cell" style="background: linear-gradient(90deg, rgba(255,255,255,0.15) 25%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.15) 75%); background-size: 600px 100%; height: 16px; border-radius: 4px;"></div></td></tr>
-                <tr class="skeleton-row"><td colspan="3"><div class="skeleton-cell" style="background: linear-gradient(90deg, rgba(255,255,255,0.15) 25%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.15) 75%); background-size: 600px 100%; height: 16px; border-radius: 4px;"></div></td></tr>
-              </tbody>
-            </table>
-            <div id="corpus-empty" class="empty-state" style="display: none; padding: var(--space-xl); text-align: center; color: var(--clr-text-secondary);">
-              <p style="color: #9898B2;">No training data available. Data is generated when experts resolve reports.</p>
-            </div>
-          </div>
-
-          <!-- Corpus Pagination -->
-          <div class="pagination-footer" id="corpus-pagination" style="display: none; justify-content: center; align-items: center; gap: var(--space-sm); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px solid var(--clr-border);">
-            <button class="btn btn--ghost btn--sm" id="corpus-pagination-prev" style="display: none;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><path d="m15 18-6-6 6-6"/></svg>
-              Previous
-            </button>
-            <div id="corpus-pagination-numbers" style="display: flex; gap: 4px; align-items: center;"></div>
-            <button class="btn btn--ghost btn--sm" id="corpus-pagination-next" style="display: none;">
-              Next
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 4px;"><path d="m9 18 6-6-6-6"/></svg>
-            </button>
           </div>
         </section>
 
@@ -296,7 +246,6 @@
   <script src="{{ url_for('static', filename='js/supabase-runtime.js') }}"></script>
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
-  <script src="{{ url_for('static', filename='js/admin-intelligence.js') }}"></script>
   <script src="{{ url_for('static', filename='js/intelligence-lists.js') }}"></script>
 </body>
 </html>

@@ -12,15 +12,23 @@
   <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body class="auth-page">
+  {% if request.args.get('verified') == '1' %}
+  <script>
+    document.body.dataset.awaitVerifiedSignIn = 'true';
+    document.addEventListener('submit', event => {
+      if (event.target.id === 'login-form') delete document.body.dataset.awaitVerifiedSignIn;
+    }, true);
+  </script>
+  {% endif %}
 
   <!-- Loading overlay while auth state resolves -->
-  <div id="loading-overlay" class="loading-overlay">
+  <div id="loading-overlay" class="loading-overlay"{% if request.args.get('verified') == '1' %} style="display:none"{% endif %}>
     <div class="loading-dots">
       <span></span><span></span><span></span>
     </div>
   </div>
 
-  <main class="login-wrapper" style="display:none;" id="login-wrapper">
+  <main class="login-wrapper" style="display:{{ 'flex' if request.args.get('verified') == '1' else 'none' }};" id="login-wrapper">
     <div class="auth-shell">
       <div class="auth-theme-control" data-theme-host></div>
       <aside class="auth-story" aria-labelledby="auth-story-title">
@@ -52,7 +60,31 @@
         <p class="login-brand__subtitle">Real-Time Scam Detection</p>
       </div>
 
+      <section id="first-login-agreement" hidden aria-labelledby="first-login-title">
+        <h2 id="first-login-title">Review your account agreements</h2><p>Please read the summaries and manually tick both boxes to continue.</p>
+        <form id="first-login-agreement-form" class="signup-consent">
+          <label><input id="login-privacy-consent" type="checkbox" required><span>I accept the <a href="/privacy" data-privacy-dialog>Privacy Policy</a>.</span></label>
+          <label><input id="login-terms-consent" type="checkbox" required><span>I agree to the <a href="/terms" data-terms-dialog>Terms and Conditions</a>.</span></label>
+          <button type="submit" class="btn btn--primary">Continue</button><button type="button" id="cancel-first-login" class="btn btn--ghost">Cancel and sign out</button>
+        </form>
+      </section>
       <!-- Error display -->
+      {% if request.args.get('password_reset') == 'success' %}
+      <div role="status" style="margin-bottom:1rem;padding:1rem;border-radius:var(--radius-lg);background:rgba(34,197,140,.12);border:1px solid #259f79">
+        <strong>Password updated successfully.</strong>
+        <p>Sign in with your new password.</p>
+      </div>
+      {% endif %}
+      {% if request.args.get('verified') == '1' %}
+      <div role="status" style="margin:0 0 1rem;padding:.85rem 1rem;background:var(--clr-bg-secondary);border:1px solid var(--clr-accent);border-radius:var(--radius-lg)">
+        <strong>Email verified.</strong>
+        {{ 'Sign in with your temporary password to activate your staff account.' if request.args.get('staff') == '1' else 'Sign in with the email and password you chose during registration.' }}
+      </div>
+      {% endif %}
+      <script defer src="/static/js/staff-first-login.js"></script>
+      {% if request.args.get('account') == 'ready' %}
+      <p role="status"><strong>Your account is ready.</strong> Sign in with your new password.</p>
+      {% endif %}
       <div id="login-error" class="login-error" role="alert"></div>
 
       <!-- Auth Mode Tabs -->
@@ -99,6 +131,7 @@
 
       <!-- Sign Up Form -->
       <form id="signup-form" class="signup-form auth-form" autocomplete="on">
+
         <div class="auth-name-row">
           <div class="form-group" style="margin-bottom:0;">
             <label for="signup-first-name">First Name</label>
@@ -140,10 +173,10 @@
         </div>
 
         <div class="form-group">
-          <label for="signup-phone">Phone Number <span style="font-size:11px;color:var(--clr-text-muted);">(optional)</span></label>
+          <label for="signup-phone">Contact Number</label>
           <input
             type="tel"
-            id="signup-phone"
+            id="signup-phone" required
             class="form-input"
             placeholder="+63 900 000 0000"
             autocomplete="tel"
@@ -194,11 +227,11 @@
           <span class="field-error-msg" id="signup-confirm-error"></span>
         </div>
 
+<div class="form-group"><label for="signup-gender">Gender</label><select id="signup-gender" required class="form-input"><option value="">Select gender</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer to self-describe</option><option>Prefer not to say</option></select></div>
+<div class="form-group"><label for="signup-address">Address</label><textarea id="signup-address" required class="form-input" autocomplete="street-address" maxlength="500" rows="2"></textarea></div>
         <div class="signup-consent">
-          <label for="signup-privacy-consent"><input type="checkbox" id="signup-privacy-consent" aria-required="true">
-            <span>I have read the <a href="/privacy" id="signup-privacy-link" aria-haspopup="dialog">Privacy Policy</a> and agree to the account and report processing described in the agreement.</span>
-          </label>
-          <p>Email alerts are optional and can be enabled separately in Settings.</p>
+          <label><input type="checkbox" id="signup-privacy-consent" required><span>I accept the <a href="/privacy" id="signup-privacy-link" data-privacy-dialog>Privacy Policy</a>.</span></label>
+          <label><input type="checkbox" id="signup-terms-consent" required><span>I agree to the <a href="/terms" data-terms-dialog>Terms and Conditions</a>.</span></label>
         </div>
         <button type="submit" id="signup-btn" class="btn btn--primary btn--full">
           <span class="spinner"></span>
@@ -226,6 +259,19 @@
       </div>
     </section>
     </div>
+
+    <dialog id="signup-success" aria-labelledby="signup-success-title">
+      <div class="modal__header"><h2 id="signup-success-title" class="modal__title">Check your email</h2></div>
+      <div class="signup-success-body">
+        <p>Your signup was submitted. Open the verification link sent to <strong id="signup-success-email"></strong> to confirm your account.</p>
+        <p>If you don’t see the email, check your spam folder.</p>
+        <p id="signup-verification-status" role="status" aria-live="polite"></p>
+        <div class="modal__button-group">
+          <button type="button" class="btn btn--ghost" id="signup-resend">Resend verification link</button>
+          <button type="button" class="btn btn--primary" id="signup-back">Back to sign in</button>
+        </div>
+      </div>
+    </dialog>
 
     <!-- Forgot Password Modal -->
     <div id="forgot-password-modal" class="modal--hidden" role="dialog" aria-labelledby="modal-title">
@@ -290,43 +336,8 @@
     </div>
   </main>
 
-  <!-- Privacy Policy Agreement Modal (MUST be outside main to be visible when main is hidden) -->
-  <div id="privacy-agreement-modal" class="modal--hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
-    <div class="modal__backdrop"></div>
-    <div class="modal__content" style="max-width: 600px; max-height: 85vh;">
-      <div class="modal__header">
-        <h2 id="privacy-modal-title" class="modal__title">Privacy Policy & Data Agreement</h2>
-        <button type="button" class="modal__close" id="privacy-modal-close" aria-label="Close modal">
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-
-      <div class="modal__body" style="padding: 20px;">
-        <p id="privacy-required-message" role="alert" hidden>Please agree to the Privacy Policy before creating an account.</p>
-        <p><strong>Before you continue, please review our Privacy Policy:</strong></p>
-        <ul class="privacy-list">
-          <li>Account details are used to provide access and manage your profile.</li>
-          <li>Submitted reports can contain text, links, images, and personal information. Authorized experts and administrators can review relevant records.</li>
-          <li>Supabase provides account and database services. Enabled email alerts are processed by our mail provider.</li>
-          <li>Account deletion removes your account and detaches reports; evidence may remain. Do not submit unnecessary sensitive information.</li>
-        </ul>
-        <p>By choosing Agree and continue, I agree to the processing of my account details to provide access and of reports I choose to submit for scam assessment and expert review. Optional notification choices remain separate. This does not authorize unrelated marketing or identifiable model-training uses.</p>
-        <details class="consent-document"><summary>Read the full Privacy Policy</summary>{% include 'partials/privacy-content.html' %}</details>
-        <details class="consent-document"><summary>Read the Terms and Conditions</summary>{% include 'partials/terms-content.html' %}</details>
-        <p>By choosing <strong>Agree and continue</strong>, I also accept the Terms and Conditions for using Suriin AI.</p>
-      </div>
-
-      <div class="modal__footer" style="padding: 20px; border-top: 1px solid var(--clr-border); display: flex; gap: 10px;">
-        <button type="button" id="privacy-decline-btn" class="btn btn--secondary btn--full">
-          Cancel
-        </button>
-        <button type="button" id="privacy-agree-btn" class="btn btn--primary btn--full">
-          Agree and continue
-        </button>
-      </div>
-    </div>
-  </div>
-
+<div id="privacy-agreement-modal" class="modal--hidden legal-summary-modal" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title"><div class="modal__backdrop"></div><div class="modal__content"><div class="modal__header"><h2 id="privacy-modal-title">Privacy Policy summary</h2><button type="button" class="modal__close" aria-label="Close Privacy Policy summary">&times;</button></div><div class="modal__body"><ul class="privacy-list"><li>We use your account details to provide and secure access.</li><li>Scanning sends selected content to Suriin AI for scam assessment. Automatic monitoring requires your choice to enable it.</li><li>Reports you submit may be read by authorized experts and administrators.</li><li>Reports are not automatically contributed to model training.</li><li>You can manage email preferences, export your data, and request account deletion in Settings.</li></ul><p><a href="/privacy" target="_blank" rel="noopener noreferrer">Read full Privacy Policy</a></p><p>Close this summary, then tick the corresponding checkbox on the form if you agree.</p></div><div class="modal__footer"><button type="button" class="btn btn--primary" data-close-summary>Close &amp; Return</button></div></div></div>
+<div id="terms-agreement-modal" class="modal--hidden legal-summary-modal" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title"><div class="modal__backdrop"></div><div class="modal__content"><div class="modal__header"><h2 id="terms-modal-title">Terms and Conditions summary</h2><button type="button" class="modal__close" aria-label="Close Terms and Conditions summary">&times;</button></div><div class="modal__body"><ul class="privacy-list"><li>Scam assessments are guidance, not a guarantee that content is safe or fraudulent.</li><li>Submit only information you have permission to share; avoid unrelated sensitive information.</li><li>Do not misuse the service, submit unlawful content, or attempt unauthorized access.</li><li>Expert reviews depend on availability. You remain responsible for your decisions.</li><li>Read the full terms for account responsibilities, limitations, and changes to the service.</li></ul><p><a href="/terms" target="_blank" rel="noopener noreferrer">Read full Terms and Conditions</a></p><p>Close this summary, then tick the corresponding checkbox on the form if you agree.</p></div><div class="modal__footer"><button type="button" class="btn btn--primary" data-close-summary>Close &amp; Return</button></div></div></div>
   <!-- Shared Supabase client and authentication runtime -->
   <script>
     // The SDK consumes the return URL during initialization.

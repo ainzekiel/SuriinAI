@@ -52,7 +52,12 @@ def configure_email(env):
         if parsed.scheme != 'https' or not hostname or parsed.path not in ('', '/') or 'YOUR_' in base.upper() or '<' in base or parsed.username or parsed.password or parsed.query or parsed.fragment or local:
             raise ValueError()
     except ValueError:
-        errors.append('PUBLIC_APP_URL must be the public HTTPS application URL; localhost links cannot work for email recipients.')
+        # Local verification links work when the recipient opens them on the server PC.
+        loopback_test = boolean('ALLOW_LOCAL_EMAIL_LINKS', False) and base.rstrip('/') in {
+            'http://127.0.0.1:5000', 'http://localhost:5000'
+        }
+        if not loopback_test:
+            errors.append('Set PUBLIC_APP_URL to a public HTTPS address, or enable ALLOW_LOCAL_EMAIL_LINKS for a same-PC test on port 5000.')
     return {
         'MAIL_SERVER':host, 'MAIL_PORT':port, 'MAIL_USERNAME':user, 'MAIL_PASSWORD':password,
         'MAIL_USE_TLS':use_tls, 'MAIL_USE_SSL':use_ssl, 'MAIL_DEFAULT_SENDER':(name,sender),

@@ -27,7 +27,11 @@ test('all browser scripts and inline template scripts parse without legacy SDK c
       if (entry.name.endsWith('.js')) new vm.Script(source, { filename: next.pathname });
       else for (const match of source.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
         const js = match[1].replace(/\{\{[\s\S]*?\}\}/g, '{}');
-        if (js.trim()) new vm.Script(js, { filename: next.pathname });
+        // Flask emits one verification path per page. Parse both outcomes.
+        const staffBlock = /\{%\s*if staff\s*%\}([\s\S]*?)\{%\s*else\s*%\}([\s\S]*?)\{%\s*endif\s*%\}/g;
+        for (const script of new Set([js.replace(staffBlock, '$1'), js.replace(staffBlock, '$2')])) {
+          if (script.trim()) new vm.Script(script, { filename: next.pathname });
+        }
       }
     }
   }

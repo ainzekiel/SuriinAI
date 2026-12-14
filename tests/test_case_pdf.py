@@ -8,10 +8,31 @@ from lib.case_pdf import case_flowables, case_pdf, personal_data_pdf
 
 
 def text(report):
-    return '\n'.join(getattr(p, 'text', '') for p in case_flowables(report))
+    def content(flow):
+        if hasattr(flow, '_cellvalues'):
+            return '\n'.join(content(cell) for row in flow._cellvalues for cell in row)
+        if isinstance(flow, (list, tuple)): return '\n'.join(content(x) for x in flow)
+        return getattr(flow, 'text', '')
+    return '\n'.join(content(p) for p in case_flowables(report))
 
 
 class CasePdfTests(unittest.TestCase):
+    def test_manual_sender_and_previous_decision_are_labeled(self):
+        self.assertIn('Message sender: Anonymous', text({}))
+        case = {'source_identifier': 'Example Support', 'status': 'Dismissed',
+                'closure_category': 'Duplicate report', 'verdict_reason': 'See the first case.',
+                'decision_history': [{'expert_verdict': 'Verified Safe', 'verdict_reason': 'Initial review.'}]}
+        body = text(case)
+        for label in ('Message sender: Example Support', 'Duplicate report',
+                      'See the first case.', 'Previous decision: Verified Safe', 'Initial review.'):
+            self.assertIn(label, body)
+
+    def test_message_metadata_and_missing_values_are_explicit(self):
+        result=text({'evidence_items':[{'text':'Sample','sent_at':'2026-10-27T05:20:00Z','delivery_channel':'Chat message'},{'text':'Older message'}]})
+        self.assertIn('27 Oct 2026, 05:20 UTC',result)
+        self.assertIn('Delivery channel: Chat message',result)
+        self.assertIn('Message timestamp: Not recorded',result)
+
     def test_active_does_not_publish_draft_or_private_notes(self):
         result = text(dict(status='Under Investigation', expert_notes='PRIVATE',
                            expert_verdict='Confirmed Threat', remediation_plan='DRAFT'))
@@ -32,10 +53,10 @@ class CasePdfTests(unittest.TestCase):
     def test_snapshot_score_wins_and_missing_checks_are_not_passed(self):
         result = text(dict(risk_score=.99,scan_snapshot={'version':1,'final_risk_score':8,
             'risk_level':'SAFE','checks':{'business':{'status':'failed'},'links':{'status':'no_links'}}}))
-        self.assertIn('Low concern | 8/100', result)
-        self.assertIn('Business records: Check unavailable', result)
-        self.assertIn('Links: No eligible links to check', result)
-        self.assertIn('Message: Outcome not recorded', result)
+        self.assertIn('Risk score: 8/100', result)
+        self.assertIn('Check unavailable', result)
+        self.assertIn('No eligible links to check', result)
+        self.assertIn('Outcome not recorded', result)
         self.assertNotIn('99/100', result)
 
     def test_outcomes_are_distinct(self):

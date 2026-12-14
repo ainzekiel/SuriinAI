@@ -220,6 +220,8 @@ function renderTable() {
   if (!tbody) return;
 
   // Apply tab + status/verdict filters
+  const statusHeading=document.getElementById('user-status-column');if(statusHeading)statusHeading.hidden=currentTab==='resolved';
+  const verdictHeading=document.getElementById('user-verdict-column'); if(verdictHeading)verdictHeading.hidden=currentTab!=='resolved';
   const filtered = allReports.filter(r => window.UserReportView.matches(r,currentTab,currentFilter,currentVerdictFilter));
 
   // Show empty state inside table when no reports
@@ -263,7 +265,7 @@ function renderTable() {
   let rowsHtml = '';
   if (filtered.length === 0 && allReports.length > 0) {
     // Filters active but no matches â€” full styled empty state (table never collapses)
-    const cols = isDashboardExpertPage ? 8 : 6;
+    const cols = isDashboardExpertPage ? 8 : currentTab === 'resolved' ? 6 : 5;
     rowsHtml = `
       <tr class="filter-empty-row">
         <td colspan="${cols}">
@@ -419,7 +421,7 @@ function buildRiskFactorHtml(report, riskScore) {
 function buildUserRow(report) {
   const risk=UserReportView.risk(report),date=new Date(report.created_at);
   const received=Number.isNaN(date.getTime())?'Not recorded':`${escapeHtml(date.toLocaleDateString())}<small>${escapeHtml(date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))}</small>`;
-  return `<td>${escapeHtml(UserReportView.reference(report.id))}</td><td class="user-received">${received}</td><td>${escapeHtml(UserReportView.platform(report))}</td><td><span class="badge ${risk.className}">${escapeHtml(risk.label)}</span></td><td>${buildStatusBadge(report.status||'Unassigned')}</td><td><span class="badge verdict-badge ${UserReportView.verdictClass(report)}">${escapeHtml(UserReportView.outcome(report))}</span></td>`;
+  return `<td>${escapeHtml(UserReportView.reference(report.id))}</td><td class="user-received">${received}</td><td>${escapeHtml(UserReportView.platform(report))}</td><td><span class="badge ${risk.className}">${escapeHtml(risk.label)}</span></td>${currentTab==='resolved'?'':'<td>'+buildStatusBadge(report.status||'Unassigned')+'</td>'}${currentTab === 'resolved' ? `<td><span class="badge verdict-badge ${UserReportView.verdictClass(report)}">${escapeHtml(UserReportView.outcome(report))}</span></td>` : ''}`;
 }
 
 // â”€â”€ Expert Dashboard Row â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -511,7 +513,7 @@ async function openReportModal(reportId) {
   statusEl.innerHTML=isClosed?'':buildStatusBadge(report.status||'Unassigned');
   statusEl.hidden=isClosed;
   const outcomeEl=document.getElementById('modal-expert-verdict-header');
-  outcomeEl.textContent=isClosed?'Expert verdict: '+UserReportView.outcome(report):'';
+  outcomeEl.textContent=isClosed?'Review outcome: '+UserReportView.outcome(report):'';
   outcomeEl.className='badge verdict-badge '+UserReportView.verdictClass(report);
   outcomeEl.hidden=!isClosed;
   document.getElementById('modal-reference').textContent=UserReportView.platform(report)+' · '+UserReportView.reference(report.id);
@@ -703,48 +705,21 @@ function initFilterChips() {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function initTabs() {
+  document.getElementById('filter-verdict')?.addEventListener('change',e=>{currentVerdictFilter=e.target.value;userCurrentPage=1;renderTable();});
+  for(const tab of ['active','resolved']){
+    document.getElementById('tab-'+tab)?.addEventListener('click',()=>{
+      currentTab=tab;userCurrentPage=1;
+      for(const name of ['active','resolved']){
+        const active=name===tab,button=document.getElementById('tab-'+name);
+        button.setAttribute('aria-pressed',String(active));
+        button.className='btn btn--sm '+(active?'btn--primary':'btn--ghost');
+        document.getElementById('user-filter-bar-'+name).hidden=!active;
+      }
+      renderTable();
+    });
+  }
   document.getElementById('filter-status')?.addEventListener('change', e=>{currentFilter=e.target.value;userCurrentPage=1;renderTable();});
-  document.getElementById('filter-verdict')?.addEventListener('change', e=>{currentVerdictFilter=e.target.value;userCurrentPage=1;renderTable();});
-  const tabActive = document.getElementById('tab-active');
-  const tabResolved = document.getElementById('tab-resolved');
-  const filterBarActive = document.getElementById('user-filter-bar-active');
-  const filterBarResolved = document.getElementById('user-filter-bar-resolved');
-  
-  if (!tabActive || !tabResolved) return; // Not on user dashboard
-  
-  tabActive.addEventListener('click', () => {
-    currentTab = 'active';
-    userCurrentPage = 1;
-    
-    // Update tab styles
-    tabActive.style.borderBottom = '2px solid var(--clr-accent)';
-    tabActive.style.color = 'var(--clr-accent)';
-    tabResolved.style.borderBottom = '2px solid transparent';
-    tabResolved.style.color = 'var(--clr-text-secondary)';
-    
-    // Show/hide filter bars
-    if (filterBarActive) filterBarActive.style.display = 'block';
-    if (filterBarResolved) filterBarResolved.style.display = 'none';
-    
-    renderTable();
-  });
-  
-  tabResolved.addEventListener('click', () => {
-    currentTab = 'resolved';
-    userCurrentPage = 1;
-    
-    // Update tab styles
-    tabResolved.style.borderBottom = '2px solid var(--clr-accent)';
-    tabResolved.style.color = 'var(--clr-accent)';
-    tabActive.style.borderBottom = '2px solid transparent';
-    tabActive.style.color = 'var(--clr-text-secondary)';
-    
-    // Show/hide filter bars
-    if (filterBarActive) filterBarActive.style.display = 'none';
-    if (filterBarResolved) filterBarResolved.style.display = 'block';
-    
-    renderTable();
-  });
+
 }
 
 //  UI BUILDERS
@@ -785,15 +760,16 @@ function buildStatusBadge(status) {
   const cls = classMap[status] || 'badge--default';
 
   const displayMap = {
-    'Under Investigation': 'Under Investigation',
-    'Investigating': 'Under Investigation',
+    'Under Investigation': 'Under expert review','Under Review':'Under expert review','Reviewing':'Under expert review',
+    'Investigating': 'Under expert review',
     'Resolved': 'Resolved',
     'Reviewed': 'Verified',
     'Dismissed': 'Dismissed',
-    'Pending': 'Unassigned',
-    'Unassigned': 'Unassigned'
+    'Pending': 'Awaiting expert review',
+    'Unassigned': 'Awaiting expert review'
   };
-  const displayStatus = displayMap[status] || status;
+  const normalized=String(status||'').trim().toLowerCase();
+  const displayStatus=['pending','unassigned'].includes(normalized)?'Awaiting expert review':['under investigation','under review','reviewing','investigating'].includes(normalized)?'Under expert review':displayMap[status]||status;
   return `<span class="badge ${cls}">${escapeHtml(displayStatus)}</span>`;
 }
 

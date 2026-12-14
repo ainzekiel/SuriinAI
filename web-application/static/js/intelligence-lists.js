@@ -1,5 +1,16 @@
 /* Unified official intelligence lists. Each request is one 20-row cursor page. */
 'use strict';
+async function makeAuthenticatedRequest(url, options = {}) {
+  const token = await window.suriinSession.accessToken();
+  const response = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } });
+  if (response.status === 503 || response.status === 401) {
+    const error = new Error(response.status === 503 ? 'The database service is unavailable. Restart the app to reconnect.' : 'Your session has expired. Sign in again.');
+    error.status = response.status;
+    throw error;
+  }
+  return response;
+}
+
 const intelligencePages = Object.fromEntries(['whitelist', 'blacklist'].map(table =>
   [table, { source: 'ALL', cursors: [null], page: 0, generation: 0, loaded: false }]));
 let intelligenceStarted = false;
@@ -33,7 +44,13 @@ function renderCollectionSummary(job) {
     if (result.warnings?.length) notices.push('Some pages did not provide readable records.');
     if (result.truncated) notices.push('More records may be available in a longer update.');
     note.textContent = notices.length ? `${notices.join(' ')} Existing records are retained.` : 'Available sources checked. Counts show records processed during this update.';
-    card.append(note); details.append(card);
+    card.append(note);
+    for(const issue of [...(result.errors||[]),...(result.warnings||[])]){
+      const line=document.createElement('p');line.className='collection-source-note';
+      line.textContent=(issue.url?issue.url+' � ':'')+(issue.message||'Source unavailable');card.append(line);
+    }
+    if(result.truncated){const line=document.createElement('p');line.textContent='Page limit reached. This run does not cover every source record.';card.append(line);}
+    details.append(card);
   }
 }
 
@@ -64,21 +81,26 @@ async function loadIntelligence(table, reset = false) {
       badge.textContent = record.source; row.insertCell().append(badge);
       const reasonCell = row.insertCell();
       reasonCell.textContent = table === 'whitelist' ? (record.registration_number || '—') : (record.reason || '—');
-      if (table === 'blacklist' && record.record_type === 'consumer_warning') {
+      if (table === 'blacklist' && (record.record_type || record.data?.record_type) === 'consumer_warning') {
         const note = document.createElement('small');
-        note.textContent = 'General advisory; no verified subject domain';
+        note.textContent = 'General consumer advisory � not a named scam entity; excluded from scam matching';
         note.style.display = 'block'; reasonCell.prepend(note);
       }
-      row.insertCell().textContent = table === 'whitelist' ? (record.category || '—') : String(record.risk_score);
+      if (table === 'whitelist') row.insertCell().textContent = record.category || '—';
       const cell = row.insertCell();
-      const evidence = table === 'blacklist' ? record.advisory_url : record.evidence_url || record.registry_url;
-      try {
-        const url = new URL(evidence);
-        if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
-        const link = document.createElement('a'); link.href = url.href;
-        link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Official evidence';
-        cell.append(link);
-      } catch { cell.textContent = '—'; }
+      const safeUrl = value => { try { const url=new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; } catch { return null; } };
+      const exact = [record.scraped_from_url,record.data?.scraped_from_url,record.evidence_url,record.data?.evidence_url,record.advisory_url,record.registry_url].map(safeUrl).find(Boolean);
+      const index = [record.index_url,record.data?.index_url].map(safeUrl).find(Boolean);
+      const addLink=(url,label)=>{const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=label;link.title=url;link.style.display='block';cell.append(link);return link;};
+      if(exact) addLink(exact,'Source document');
+      if(index && index!==exact) addLink(index,'Scraped list / index');
+      if(!index){
+        const directory=record.source==='SEC' ? (table==='blacklist' ? 'https://appointment.sec.gov.ph/investors-education-and-information/advisories/' : record.category==='Capital Market' ? 'https://eramp.sec.gov.ph/capital-market-participants' : record.category==='Financing' ? 'https://www.sec.gov.ph/lending-companies-and-financing-companies-2/list-of-financing-companies/' : 'https://www.sec.gov.ph/lending-companies-and-financing-companies-2/list-of-lending-companies-2/') : record.source==='DTI' ? (table==='blacklist' ? 'https://www.dti.gov.ph/uncategorized/dti-advisories' : 'https://trustmark.dti.gov.ph/obd') : null;
+        if(directory && directory!==exact)addLink(directory,'Publisher directory (fallback)');
+      }
+      if(!exact && !index){const note=document.createElement('small');note.textContent='Exact source URL not recorded; update lists to capture provenance.';cell.append(note);}
+      const sourceUrl=index||exact;
+      if(sourceUrl){const link=document.createElement('a');link.href=sourceUrl;link.target='_blank';link.rel='noopener noreferrer';badge.replaceWith(link);link.append(badge);}
       if (record.historical_advisory) {
         const note = document.createElement('small');
         note.textContent = `Historical advisory${record.published_date ? ' · ' + record.published_date : ''}`;
@@ -125,7 +147,7 @@ async function startIntelligence(detail) {
   }
   if (!detail?.user || detail.role !== 'admin' || intelligenceStarted) return;
   intelligenceStarted = true;
-  await Promise.all([loadIntelligence('blacklist'), loadIntelligence('whitelist'), loadTrainingCorpus()]);
+  await Promise.all([loadIntelligence('blacklist'), loadIntelligence('whitelist')]);
   await pollScrapers();
 }
 
@@ -144,7 +166,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-intelligence-tab]').forEach(button => {
     button.onclick = () => {
       document.querySelectorAll('[data-intelligence-tab]').forEach(tab => tab.classList.toggle('user-tab--active', tab === button));
-      for (const table of ['whitelist', 'blacklist', 'corpus']) {
+      for (const table of ['whitelist', 'blacklist']) {
         document.getElementById(`${table}-section`).style.display = table === button.dataset.intelligenceTab ? 'block' : 'none';
       }
     };
@@ -165,9 +187,6 @@ document.addEventListener('DOMContentLoaded', () => {
       status.textContent = [401, 503].includes(error.status) ? error.message : 'Unable to start the update. Please try again.';
     }
   };
-  initExportButton(); initMigrateButton();
-  document.getElementById('corpus-pagination-prev').onclick = () => { corpusCurrentPage = Math.max(1, corpusCurrentPage - 1); renderCorpusTable(); };
-  document.getElementById('corpus-pagination-next').onclick = () => { corpusCurrentPage++; renderCorpusTable(); };
   startIntelligence(window.__suriinAuthData);
 });
 window.addEventListener('suriin:auth-ready', event => startIntelligence(event.detail));

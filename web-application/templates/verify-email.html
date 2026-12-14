@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{{ 'Staff invitation' if staff else 'Email verification' }} | Suriin AI</title>
+  <script src="/static/js/theme.js"></script>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
+</head>
+<body>
+  <main class="login-wrapper"><section class="login-card" aria-labelledby="verification-title">
+    <img src="/static/brand/suriin-ai-128.png" width="48" height="48" alt="Suriin AI">
+    <h1 id="verification-title">{{ 'Verify your staff invitation' if staff else 'Verify your registration' }}</h1>
+    <p role="status" id="message">Checking your email link…</p>
+    <p>{{ 'After verification, sign in with the invited email and temporary password. You’ll choose your own password before opening the staff dashboard.' if staff else 'After verification, sign in with the email and password you chose during registration.' }}</p>
+    <a class="btn btn--primary" href="/login">Go to sign in</a>
+  </section></main>
+  <script>
+    (async () => {
+      const fragment = location.hash.slice(1);
+      const query = new URLSearchParams(location.search);
+      history.replaceState(null, '', location.pathname);
+      const message = document.getElementById('message');
+      try {
+        {% if staff %}
+        const token = fragment || query.get('token');
+        if (!token) throw new Error('Open the full invitation link from your most recent staff email.');
+        const response = await fetch('/auth/verify-staff', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token})
+        });
+        if (!response.ok) throw new Error((await response.json()).error || 'This invitation is expired or has already been verified. If this is your first attempt, ask your administrator for a fresh invitation.');
+        location.replace('/login?staff=1&verified=1');
+        {% else %}
+        const config = {{ supabase_public_config | tojson }};
+        const base = config.url.replace(/\/$/, '') + '/auth/v1';
+        const headers = {apikey: config.anonKey, 'Content-Type': 'application/json'};
+        const callback = new URLSearchParams(fragment);
+        const invalid = 'This registration link is incomplete, expired, or already used. If you verified earlier, sign in. Otherwise request another registration email.';
+        let access = callback.get('access_token');
+        if (access) {
+          if (callback.get('type') !== 'signup') throw new Error(invalid);
+        } else {
+          const hash = query.get('token_hash') || fragment;
+          if (!/^[a-zA-Z0-9_-]+$/.test(hash || '')) throw new Error(invalid);
+          const response = await fetch(base + '/verify', {
+            method: 'POST', headers, body: JSON.stringify({type: 'signup', token_hash: hash})
+          });
+          if (!response.ok) throw new Error(invalid);
+          access = (await response.json()).access_token;
+          if (!access) throw new Error(invalid);
+        }
+        // The confirmation session is transient. Never install it in the login SDK.
+        const closed = await fetch(base + '/logout?scope=local', {
+          method: 'POST', headers: {...headers, Authorization: 'Bearer ' + access}
+        });
+        if (!closed.ok) throw new Error('Email confirmation was processed. Go to sign in with your registration password.');
+        location.replace('/login?verified=1');
+        {% endif %}
+      } catch (error) {
+        message.textContent = error instanceof TypeError ? 'The verification service could not be reached. Check your connection and reopen the email.' : error.message;
+      }
+    })();
+  </script>
+</body>
+</html>

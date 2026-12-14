@@ -101,6 +101,16 @@ class ParserTests(unittest.TestCase):
         records = parse_tables(eramp, 'https://eramp.sec.gov.ph/capital-market-participants', 'SEC', 'whitelist', 'Capital Market')
         self.assertEqual([r['entity_name'] for r in records], ['Broker Inc.'])
 
+    def test_scraped_records_keep_exact_source_and_parent_index(self):
+        index = 'https://www.sec.gov.ph/list'
+        document = 'https://www.sec.gov.ph/files/list.pdf'
+        writer = MagicMock()
+        with patch('scrapers.common.fetch', side_effect=[(b'<main><a href="/files/list.pdf">List of companies</a></main>', 'text/html', index), (b'%PDF', 'application/pdf', document)]), patch('scrapers.common.parse_pdf', return_value=[{'entity_name':'Sample','source':'SEC','data':{}}]), patch('scrapers.common.time.sleep'):
+            collect('SEC', [(index, 'Lending')], [], writer=writer)
+        record = writer.call_args.args[1]
+        self.assertEqual(record['data']['scraped_from_url'], document)
+        self.assertEqual(record['data']['index_url'], index)
+
     def test_blocked_source_is_reported_and_never_written(self):
         writer = MagicMock()
         with patch('scrapers.common.fetch', side_effect=RuntimeError('403 Forbidden')), patch('scrapers.common.time.sleep'):
@@ -147,6 +157,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/v1/admin/blacklist?source=BSP').json['records'], [])
         self.assertEqual(self.client.get('/api/v1/admin/whitelist?source=INVALID').status_code, 400)
         self.assertEqual(self.client.get('/api/v1/admin/whitelist?cursor=bad').status_code, 400)
+
+    def test_scraper_rejects_non_object_request(self):
+        for value in [[], ['SEC'], True, 5, 'SEC']:
+            self.assertEqual(self.client.post('/api/v1/admin/scrapers/run', json=value).status_code, 400)
+
+    def test_all_failed_sources_mark_job_failed(self):
+        with patch.object(api, '_job', {'id':'test','status':'running'}), patch.object(api,'run_sources',return_value=[{'source':'SEC','status':'failed','warnings':[]}]), patch.object(api,'get_db'):
+            api._work('test',['SEC'],1,'actor')
+            self.assertEqual(api._job['status'],'failed')
 
     def test_job_trigger_validates_and_prevents_duplicates(self):
         with patch.object(api, '_job', None), patch('intelligence_api.threading.Thread') as thread:

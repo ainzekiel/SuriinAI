@@ -15,10 +15,10 @@ def scan_sec_watchlist():
     JSON: { "text": "..." }
     Returns: { "extracted_entities": [...], "sec_watchlist_hits": [...] }
     """
-    data = request.get_json(force=True)
-    text = data.get('text', '')
-    if not text:
-        return jsonify({"error": "Missing 'text' field in JSON."}), 400
+    data = request.get_json(silent=True)
+    text = data.get('text') if isinstance(data, dict) else None
+    if not isinstance(text, str) or not text.strip() or len(text) > 50000:
+        return jsonify(error='Provide message text of up to 50,000 characters.'), 400
     try:
         orgs = extract_org_entities(text)
         db = get_db()

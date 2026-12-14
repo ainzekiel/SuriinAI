@@ -36,6 +36,9 @@ class ReportWorkflowTests(unittest.TestCase):
             cls.payloads[verdict] = json.loads(result.stdout)
 
     def test_submission_review_preferences_and_download(self):
+        audit = patch('supabase_store.operation')
+        audit.start()
+        self.addCleanup(audit.stop)
         for verdict, payload in self.payloads.items():
             for expert_enabled in (True, False):
                 for user_enabled in (True, False):
@@ -47,7 +50,8 @@ class ReportWorkflowTests(unittest.TestCase):
         store = WorkflowStore()
         store.tables['staff_notifications'] = {}
         store.tables['user_notifications'] = {}
-        store.tables['system_config'] = {'global_settings': {'autoThreatTelemetry': False}}
+        # A stale enabled admin flag must not re-enable training collection.
+        store.tables['system_config'] = {'global_settings': {'autoThreatTelemetry': True}}
         for uid, profile in store.tables['users'].items():
             profile.update(email=uid+'@example.test')
         store.tables['users']['e1'].update({
@@ -83,6 +87,7 @@ class ReportWorkflowTests(unittest.TestCase):
             report.update(payload)
             response = client.post('/api/update-report-status',headers=headers,json=notice)
             self.assertEqual(response.status_code,200,response.json)
+            self.assertFalse(store.tables.get('training_corpus'))
             self.assertEqual(len(store.tables['user_notifications']),1)
             self.assertEqual(mail.send.call_count,int(user_enabled))
             if user_enabled:

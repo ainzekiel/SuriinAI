@@ -37,3 +37,6 @@
 .user-report-section>summary,.user-explanation-details>summary {cursor:pointer;font-size:var(--font-sm);font-weight:600;}
 .user-report-section>summary:focus-visible,.user-explanation-details>summary:focus-visible {outline:2px solid var(--clr-accent);outline-offset:4px;}
 #modal-expert-verdict-header[hidden] {display:none;}
+
+.user-report-tabs {justify-content:flex-start;padding:0 16px;}
+#user-filter-bar-active[hidden],#user-filter-bar-resolved[hidden] {display:none;}

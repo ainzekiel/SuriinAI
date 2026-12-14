@@ -23,6 +23,9 @@ class InvalidTokenError(Exception):
 
 
 def operation(payload):
+    from flask import g, has_request_context
+    if has_request_context() and getattr(g, 'user_uid', None):
+        payload = dict(payload, verifiedActor=g.user_uid)
     secret = os.environ.get('SUPABASE_BRIDGE_SECRET')
     if not secret:
         raise BridgeUnavailableError('SUPABASE_BRIDGE_SECRET is required')

@@ -39,12 +39,12 @@ async function refreshNotifications() {
     }
   } finally { if (version === generation) refreshing = false; }
 }
-async function acknowledgeNotification(notification) {
+async function acknowledgeNotification(notification, read = true) {
   const version = ++generation;
   refreshing = false; // Invalidate an older poll that could restore unread state.
-  await notificationRequest('/api/notifications/mark-read', { notification_id: notification.id });
+  await notificationRequest('/api/notifications/mark-read', { notification_id: notification.id, read });
   if (version !== generation) return;
-  notification.isRead = true;
+  notification.isRead = read;
   updateNotificationBadge(); renderNotificationDropdown(); notificationFeedback('');
 }
 function setupNotificationBell(user) {
@@ -84,7 +84,7 @@ function setupNotificationBell(user) {
     finally { button.disabled = false; }
   }, options);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotifications(); }, options);
-  timer = setInterval(() => { if (!document.hidden) refreshNotifications(); }, 30000);
+  timer = setInterval(() => { if (!document.hidden) refreshNotifications(); }, 10000);
   refreshNotifications();
 }
 window.addEventListener('suriin:auth-ready', event => setupNotificationBell(event.detail?.user));
@@ -161,15 +161,16 @@ function renderNotificationDropdown() {
     // Click on individual mark as read button
     const markReadBtn = notifEl.querySelector('.notification-item__mark-read');
     if (markReadBtn) {
-      markReadBtn.hidden = !!notification.isRead;
-      if (notification.isRead) markReadBtn.style.display = 'none';
+      const label = notification.isRead ? 'Mark as unread' : 'Mark as read';
+      markReadBtn.title = label;
+      markReadBtn.setAttribute('aria-label', label);
+      markReadBtn.querySelector('.label').textContent = label;
       markReadBtn.addEventListener('click', async (e) => {
         e.stopPropagation(); // Prevent modal from opening
-        if (notification.isRead) return;
         try {
-          await acknowledgeNotification(notification);
+          await acknowledgeNotification(notification, !notification.isRead);
         } catch (err) {
-          notificationFeedback('Could not mark this notification as read. Please retry.');
+          notificationFeedback('Could not update this notification. Please retry.');
         }
       });
     }

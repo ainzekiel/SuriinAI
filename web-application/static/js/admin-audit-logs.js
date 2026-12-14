@@ -1,12 +1,12 @@
 /**
  * admin-audit-logs.js — Admin audit logs viewer.
- * Displays system-altering actions by admins and experts.
+ * Read-only history across roles.
  */
 
 'use strict';
 
 let allAuditLogs = [];
-let currentFilter = { role: '', action: '', startDate: '', endDate: '' };
+let currentFilter = { outcome: '', role: '', action: '', startDate: '', endDate: '' };
 let currentSearch = '';
 const auditLinkFilters = new URLSearchParams(location.search);
 let unsubscribeLogs = null;
@@ -15,7 +15,7 @@ const auditLogsPerPage = 10;
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
 
-window.addEventListener('suriin:auth-ready', (e) => {
+function initAuditPage(e) {
   const { role } = e.detail;
 
   if (role !== 'admin') {
@@ -23,9 +23,12 @@ window.addEventListener('suriin:auth-ready', (e) => {
     return;
   }
 
+  if(unsubscribeLogs)return;
   initFilters();
   loadAuditLogs();
-});
+}
+window.addEventListener('suriin:auth-ready',initAuditPage);
+if(window.__suriinAuthData?.role==='admin')initAuditPage({detail:window.__suriinAuthData});
 
 // ── Filters ─────────────────────────────────────────────────────────────────
 
@@ -37,6 +40,11 @@ function initFilters() {
   const endDateInput = document.getElementById('filter-end-date');
   const exportBtn = document.getElementById('btn-export-pdf');
 
+  document.getElementById('filter-outcome')?.addEventListener('change', e => {
+    currentFilter.outcome = e.target.value;
+    auditCurrentPage = 1;
+    renderAuditTable();
+  });
   if (roleFilter) {
     roleFilter.addEventListener('change', () => {
       currentFilter.role = roleFilter.value;
@@ -127,8 +135,10 @@ function openEventDrawer(log) {
   // Populate fields
   document.getElementById('event-id').textContent = log.id || '—';
   document.getElementById('event-timestamp').textContent = formatTimestampUTC(log.timestamp);
-  document.getElementById('event-actor').textContent = escapeHtml(log.actorEmail || 'Unknown');
-  document.getElementById('event-action').textContent = formatActionLabel(log.action);
+  document.getElementById('event-actor').textContent = [log.actorEmail, log.actorId, log.actorRole].filter(Boolean).join(' · ') || 'Unknown';
+  document.getElementById('event-target').textContent = [log.targetType, log.targetId].filter(Boolean).join(' · ') || '-';
+  document.getElementById('event-outcome').textContent = log.outcome === 'unknown' ? 'Not recorded' : log.outcome;
+  document.getElementById('event-action').textContent = formatActionLabel(log.action, log.metadata);
 
   // Populate Event Impact Summary
   const impactEl = document.getElementById('event-impact-text');
@@ -139,7 +149,8 @@ function openEventDrawer(log) {
   // Populate raw payload
   const payloadEl = document.getElementById('event-payload');
   if (payloadEl) {
-    payloadEl.textContent = JSON.stringify(log, null, 2);
+    const {id, actorId, actorRole, action, targetType, targetId, timestamp, outcome} = log;
+    payloadEl.textContent = JSON.stringify({id, actorId, actorRole, action, targetType, targetId, timestamp, outcome}, null, 2);
   }
 
   // Reset details element to closed state
@@ -156,9 +167,10 @@ function openEventDrawer(log) {
 
 function generateImpactSummary(log) {
   const action = log.action || 'UNKNOWN';
-  const actor = log.actorEmail || 'An administrator';
-  const target = log.targetType || 'system resources';
-  const targetEmail = log.targetEmail || 'a user';
+  if (log.outcome !== 'success') return log.details || formatActionLabel(action);
+  const actor = log.actorEmail || log.actorId || log.actorRole || 'Unknown';
+
+  const targetEmail = log.targetEmail || log.targetId || 'a user';
 
   if (action === 'RELEASE_ASSIGNMENT') {
     const meta=log.metadata||{};
@@ -172,10 +184,10 @@ function generateImpactSummary(log) {
     'RESOLVE_REPORT': `${actor} resolved fraud report #${log.targetId || 'unknown'}, completing the investigation process. The case status has been updated and the reporter will be notified of the resolution.`,
     'PROVISION_EXPERT': `${actor} created a new expert analyst account for ${targetEmail}, granting specialized investigative privileges and system access. This user can now review and resolve fraud reports.`,
     'DELETE_USER': `${actor} permanently removed ${targetEmail}'s account from the system. All associated data and access records have been deleted.`,
-    'PASSWORD_RESET': `${actor} initiated a password reset for ${targetEmail}'s account. A security credentials update email has been sent to the user.`
+    'PASSWORD_RESET': `${actor} completed a password reset.`
   };
 
-  return summaries[action] || `${actor} performed an administrative action affecting ${target}. This event has been logged for compliance and security auditing purposes.`;
+  return summaries[action] || [actor, log.details, log.outcome].join(" · ");
 }
 
 function closeEventDrawer() {
@@ -211,58 +223,62 @@ function formatTimestampUTC(timestamp) {
 // ── Data Loading ─────────────────────────────────────────────────────────────
 
 function loadAuditLogs() {
-  const db = window.__suriinRecords;
-  if (!db) {
-    console.error('[SuriinAI Admin] PostgreSQL not available.');
-    return;
-  }
-
-  // Real-time listener for audit logs
-  let query = db.table('audit_logs');
-  if (auditLinkFilters.get('event')) query = query.filter('id','==',auditLinkFilters.get('event'));
-  if (auditLinkFilters.get('target')) query = query.filter('targetId','==',auditLinkFilters.get('target'));
-  unsubscribeLogs = query
-    .sort('timestamp', 'desc')
-    .limit(20)
-    .subscribe((snapshot) => {
-      allAuditLogs = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-
-      renderAuditTable();
-
-      // Remove skeleton classes after data loads
-      document.querySelectorAll('.skeleton-row').forEach((el) => {
-        el.remove();
-      });
-    }, (err) => {
-      console.error('[SuriinAI Admin] Failed to load audit logs:', err);
-      
-      // Remove skeleton rows even on error so user isn't stuck with loading state
-      document.querySelectorAll('.skeleton-row').forEach((el) => {
-        el.remove();
-      });
-      
-      // Show error state in table
-      const tbody = document.getElementById('audit-tbody');
-      const table = document.getElementById('audit-table');
-      if (tbody && table) {
-        table.style.display = '';
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="5" style="text-align: center; padding: var(--space-xl); color: var(--clr-text-muted);">
-              <div style="margin-bottom: var(--space-md);">⚠️</div>
-              <div>Unable to load audit logs</div>
-              <div style="font-size: var(--font-xs); margin-top: var(--space-sm);">${err.message || 'Check PostgreSQL permissions'}</div>
-            </td>
-          </tr>
-        `;
+  const db = window.__suriinSupabase;
+  let revision = 0;
+  async function refresh() {
+    const ticket = ++revision;
+    const entries = new Map();
+    try {
+      // The shared records adapter intentionally caps reads at twenty rows.
+      // Walk every PostgREST page, including projects with smaller server caps.
+      for (let offset = 0; ; ) {
+        let query = db.from('audit_logs').select('*')
+          .order('timestamp', {ascending:false}).order('id', {ascending:false});
+        if (auditLinkFilters.get('event')) query = query.eq('id', auditLinkFilters.get('event'));
+        if (auditLinkFilters.get('target')) query = query.eq('target_id', auditLinkFilters.get('target'));
+        const {data, error} = await query.range(offset, offset + 499);
+        if (ticket !== revision) return;
+        if (error) throw error;
+        if (!data.length) break;
+        for (const r of data) entries.set(r.id, {
+          ...r, actorId:r.actor_id, actorRole:r.actor_role, actorEmail:r.actor_email,
+          targetId:r.target_id, targetType:r.target_type, metadata:r.data?.metadata,
+          outcome:r.outcome || 'unknown'
+        });
+        offset += data.length;
       }
-    });
+      allAuditLogs = [...entries.values()];
+      const menu = document.getElementById('filter-action');
+      const known = new Set([...menu.options].map(o => o.value));
+      for (const {action} of allAuditLogs) {
+        if (action && !known.has(action)) {
+          menu.add(new Option(formatActionLabel(action), action));
+          known.add(action);
+        }
+      }
+      renderAuditTable();
+    } catch {
+      if (ticket !== revision) return;
+      allAuditLogs = [];
+      renderAuditTable();
+      document.getElementById('audit-count').textContent = 'Unable to load audit history. Retry after checking access.';
+    }
+  }
+  let timer;
+  window.addEventListener('suriin:signed-out', () => {
+    unsubscribeLogs?.();
+    allAuditLogs = [];
+    closeEventDrawer();
+    renderAuditTable();
+  }, {once:true});
+  const channel = db.channel('admin-audit').on('postgres_changes',
+    {event:'INSERT',schema:'public',table:'audit_logs'}, () => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 350);
+    }).subscribe(status => { if (status === 'SUBSCRIBED') refresh(); });
+  unsubscribeLogs = () => { revision++; clearTimeout(timer); db.removeChannel(channel); };
+  refresh();
 }
-
-// ── Render ───────────────────────────────────────────────────────────────────
 
 function renderAuditTable() {
   const tbody = document.getElementById('audit-tbody');
@@ -272,50 +288,7 @@ function renderAuditTable() {
 
   if (!tbody) return;
 
-  // Apply filters
-  let filtered = allAuditLogs;
-  if (currentFilter.role) {
-    filtered = filtered.filter(log => log.actorRole === currentFilter.role);
-  }
-  if (currentFilter.action) {
-    filtered = filtered.filter(log => log.action === currentFilter.action);
-  }
-
-  // Apply date range filter
-  if (currentFilter.startDate || currentFilter.endDate) {
-    filtered = filtered.filter(log => {
-      let logDate;
-      if (log.timestamp && log.timestamp.toDate) {
-        logDate = log.timestamp.toDate();
-      } else if (log.timestamp) {
-        logDate = new Date(log.timestamp);
-      } else {
-        return false;
-      }
-      
-      if (!logDate || isNaN(logDate.getTime())) return false;
-      
-      const logDateStr = logDate.toISOString().split('T')[0];
-      
-      if (currentFilter.startDate && logDateStr < currentFilter.startDate) return false;
-      if (currentFilter.endDate && logDateStr > currentFilter.endDate) return false;
-      
-      return true;
-    });
-  }
-
-  // Apply search filter
-  if (currentSearch) {
-    filtered = filtered.filter(log => {
-      const searchFields = [
-        log.actorEmail || '',
-        log.action || '',
-        log.targetType || '',
-        log.details || ''
-      ].join(' ').toLowerCase();
-      return searchFields.includes(currentSearch);
-    });
-  }
+  const filtered = getFilteredAuditLogsForPdf();
 
   tbody.innerHTML = '';
 
@@ -323,8 +296,10 @@ function renderAuditTable() {
   if (countEl) countEl.textContent = `${n} entr${n === 1 ? 'y' : 'ies'}`;
 
   if (!n) {
+    const pager = document.getElementById('audit-pagination');
+    if (pager) pager.style.display = 'none';
     if (table) table.style.display = 'none';
-    if (emptyState) emptyState.style.display = '';
+    if (emptyState) {emptyState.style.display='';if(auditLinkFilters.has('target'))emptyState.textContent='No audit events recorded for this case.';}
     return;
   }
 
@@ -357,7 +332,7 @@ function renderAuditTable() {
     // Generate page number buttons
     if (pageNumbersContainer) {
       pageNumbersContainer.innerHTML = '';
-      for (let i = 1; i <= totalPages; i++) {
+      for (let i = Math.max(1,auditCurrentPage-3); i <= Math.min(totalPages,auditCurrentPage+3); i++) {
         const pageBtn = document.createElement('button');
         pageBtn.className = 'btn btn--sm';
         pageBtn.textContent = i;
@@ -399,11 +374,15 @@ function renderAuditTable() {
     tr.addEventListener('mouseleave', () => {
       tr.style.background = '';
     });
+    tr.tabIndex = 0;
+    tr.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openEventDrawer(log); }
+    });
     tr.addEventListener('click', () => openEventDrawer(log));
 
     const timestamp = formatTimestamp(log.timestamp);
     const actorBadge = buildActorBadge(log.actorRole);
-    const actionLabel = formatActionLabel(log.action);
+    const actionLabel = formatActionLabel(log.action, log.metadata);
     const targetType = log.targetType || '—';
     const details = escapeHtml(log.details || '—');
 
@@ -412,12 +391,12 @@ function renderAuditTable() {
       <td>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           ${actorBadge}
-          <span style="font-size: var(--font-xs); color: var(--clr-text-muted);">${escapeHtml(log.actorEmail || 'Unknown')}</span>
+          <span style="font-size: var(--font-xs); color: var(--clr-text-muted);">${escapeHtml(log.actorEmail || log.actorId || log.actorRole || 'Unknown')}</span>
         </div>
       </td>
-      <td><span class="badge ${getActionBadgeClass(log.action)}">${actionLabel}</span></td>
-      <td>${targetType}</td>
-      <td style="font-size: var(--font-sm);">${details}</td>
+      <td><span class="badge ${getActionBadgeClass(log.action)}">${escapeHtml(actionLabel)}</span></td>
+      <td>${escapeHtml(targetType)}</td>
+      <td style="font-size: var(--font-sm);"><strong>${escapeHtml(log.outcome === 'unknown' ? 'Not recorded' : log.outcome)}</strong><br>${details}</td>
     `;
 
     tbody.appendChild(tr);
@@ -448,12 +427,14 @@ function formatTimestamp(timestamp) {
     day: '2-digit',
     year: 'numeric',
     hour: '2-digit',
-    minute: '2-digit',
+    minute: '2-digit', second: '2-digit', timeZoneName: 'short',
     hour12: true
   });
 }
 
 function buildActorBadge(role) {
+  if (role === 'user') return '<span class="badge badge--safe">General user</span>';
+  if (role === 'system' || role === 'anonymous') return '<span class="badge badge--pending">' + role + '</span>';
   if (role === 'admin') {
     return '<span class="badge badge--critical">Admin</span>';
   }
@@ -463,7 +444,7 @@ function buildActorBadge(role) {
   return '<span class="badge badge--pending">Unknown</span>';
 }
 
-function formatActionLabel(action) {
+function formatActionLabel(action, metadata = {}) {
   if (!action) return 'Unknown';
 
   const labels = {
@@ -477,7 +458,7 @@ function formatActionLabel(action) {
     'RESOLVE_REPORT': 'Resolve Report'
   };
 
-  return labels[action] || action.replace(/_/g, ' ');
+  return window.CaseReview?.auditLabel(action, metadata) || labels[action] || action.replace(/_/g, ' ');
 }
 
 function getActionBadgeClass(action) {
@@ -507,6 +488,7 @@ function escapeHtml(text) {
 
 function getFilteredAuditLogsForPdf() {
   let filtered = allAuditLogs;
+  if (currentFilter.outcome) filtered = filtered.filter(log => log.outcome === currentFilter.outcome);
   if (currentFilter.role) {
     filtered = filtered.filter(log => log.actorRole === currentFilter.role);
   }
@@ -524,7 +506,7 @@ function getFilteredAuditLogsForPdf() {
         return false;
       }
       if (!logDate || isNaN(logDate.getTime())) return false;
-      const logDateStr = logDate.toISOString().split('T')[0];
+      const logDateStr = [logDate.getFullYear(), String(logDate.getMonth()+1).padStart(2,'0'), String(logDate.getDate()).padStart(2,'0')].join('-');
       if (currentFilter.startDate && logDateStr < currentFilter.startDate) return false;
       if (currentFilter.endDate && logDateStr > currentFilter.endDate) return false;
       return true;
@@ -533,7 +515,7 @@ function getFilteredAuditLogsForPdf() {
   if (currentSearch) {
     filtered = filtered.filter(log => {
       const searchFields = [
-        log.actorEmail || '',
+        log.actorEmail, log.actorId, log.actorRole, log.id, log.targetId, log.outcome, formatActionLabel(log.action),
         log.action || '',
         log.targetType || '',
         log.details || ''
@@ -546,6 +528,7 @@ function getFilteredAuditLogsForPdf() {
 
 function buildFilterDescription() {
   const parts = [];
+  if (currentFilter.outcome) parts.push('Status: ' + currentFilter.outcome);
   if (currentFilter.startDate && currentFilter.endDate) {
     parts.push(`${currentFilter.startDate} to ${currentFilter.endDate}`);
   } else if (currentFilter.startDate) {
@@ -614,15 +597,15 @@ function generateAuditPdfPreview() {
         return [
           formatTimestampUTC(log.timestamp),
           log.id || 'Not recorded',
-          log.actorName || log.actorEmail || 'Unknown',
-          formatActionLabel(log.action),
+          log.actorName || log.actorEmail || log.actorId || log.actorRole || 'Unknown',
+          formatActionLabel(log.action, log.metadata) + ' (' + log.outcome + ')',
           [log.targetId || log.targetType || 'Not recorded', log.details || log.metadata?.reason || ''].join('\n')
         ];
       });
 
       // AutoTable
       doc.autoTable({
-        head: [['Timestamp (UTC)', 'Event reference', 'Staff member', 'Action', 'Record / details']],
+        head: [['Timestamp (UTC)', 'Event reference', 'Actor', 'Action', 'Record / details']],
         body: tableData,
         startY: infoY+30,
         margin: { left: MARGIN, right: MARGIN, bottom: 50 },

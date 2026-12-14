@@ -20,12 +20,12 @@ def event_id(kind, report_id, revision=''):
 def inbox(store, uid, role):
     personal = [dict(row.to_dict(), id=row.id) for row in store.table('user_notifications').filter('user_id', '==', uid).all_rows()]
     if role in ('expert', 'admin'):
-        receipts = {row['id'] for row in personal if row.get('type') == RECEIPT_TYPE}
+        receipts = {row['id'] for row in personal if row.get('type') == RECEIPT_TYPE and row.get('isRead', True)}
         query = store.table('staff_notifications')
         # Admins oversee the expert queue as well as admin-targeted events.
         if role == 'expert':
             query = query.filter('targetRole', '==', 'expert')
-        rows = []
+        rows = [row for row in personal if row.get('type') == 'account_activity']
         for row in query.all_rows():
             data = dict(row.to_dict(), id=row.id)
             if data.get('targetRole') not in (('expert', 'admin') if role == 'admin' else ('expert',)):
@@ -38,8 +38,14 @@ def inbox(store, uid, role):
     return rows
 
 
-def mark_read(store, uid, role, notification_id):
+def mark_read(store, uid, role, notification_id, read=True):
     staff = role in ('expert', 'admin')
+    if staff:
+        personal = store.table('user_notifications').record(notification_id)
+        notice = personal.get()
+        if notice.exists and notice.to_dict().get('type') == 'account_activity' and notice.to_dict().get('user_id') == uid:
+            personal.update({'isRead': read})
+            return
     record = store.table('staff_notifications' if staff else 'user_notifications').record(notification_id)
     row = record.get()
     if not row.exists:
@@ -50,10 +56,10 @@ def mark_read(store, uid, role, notification_id):
         if data.get('targetRole') not in allowed:
             raise PermissionError('Forbidden')
         store.table('user_notifications').record(receipt_id(uid, notification_id)).upsert({
-            'user_id': uid, 'type': RECEIPT_TYPE, 'message': '', 'isRead': True,
+            'user_id': uid, 'type': RECEIPT_TYPE, 'message': '', 'isRead': read,
             'notification_id': notification_id, 'created_at': datetime.now(timezone.utc).isoformat()
         })
     else:
         if data.get('user_id') != uid or data.get('type') == RECEIPT_TYPE:
             raise PermissionError('Forbidden')
-        record.update({'isRead': True})
+        record.update({'isRead': read})

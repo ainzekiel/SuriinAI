@@ -257,3 +257,28 @@ test('expanded checks pair each address with its assessment and list both compan
  assert.match(detail('layer2-card'),/second\.example · No suspicious URL patterns/);
  assert.match(detail('layer2-card'),/third\.example · Pattern check not recorded/);
 });
+
+test('OTP evidence survives a conflicting prize prediction and unsupported warnings stay explicit', () => {
+  const {context}=harness();
+  const data={risk_level:'CRITICAL',model_warning:true,scam_type:'prize_advance_fee',nlp_analysis:{is_scam:true}};
+  const summary=context.getResultSummary({...data,indicators:[{name:'credential_request',text:'Kailangan ko ang OTP'}]});
+  assert.match(summary.title,/sign-in detail/);
+  assert.match(summary.reason,/sender requests/);
+  assert.match(summary.advice,/passwords or codes/);
+  assert.match(context.getResultSummary(data).reason,/could not identify a specific phrase/);
+  assert.match(context.getResultSummary({...data,indicators:[{name:'authority_claim',text:'I am from the bank'}]}).reason,/authority|official/i);
+});
+
+
+test('unavailable and zero-message scans cannot be treated as reportable warnings',()=>{
+ const {context}=harness();const valid={risk_level:'CRITICAL',final_risk_score:100};
+ for(const result of [{},{...valid,success:false},{...valid,conversation:{coverage:{analyzed:0}}}]){
+  assert.equal(context.SuriinRisk.usable(result),false);assert.equal(context.SuriinRisk.status(result),'unavailable');
+ }
+ assert.equal(context.SuriinRisk.usable({...valid,conversation:{coverage:{analyzed:1}}}),true);
+ const source=fs.readFileSync(new URL('../chrome-extension/popup.js',import.meta.url),'utf8');
+ const start=source.indexOf('function openReportForm(type) {'),end=source.indexOf('\nasync function handleReportSubmit',start);
+ context.lastScanData={};let feedback='';context.showExtensionFeedback=message=>feedback=message;
+ vm.runInContext(source.slice(start,end),context);context.openReportForm('critical');
+ assert.match(feedback,/No completed scan/);
+});

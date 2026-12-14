@@ -5,21 +5,20 @@
  const time=v=>{if(!v)return null;const n=new Date(v?.iso||v).getTime();return Number.isFinite(n)?n:null;};
  const reviewer=r=>r.reviewedBy||r.resolved_by_uid||r.reviewed_by;
  const closedAt=r=>time(r.resolvedAt||r.resolved_at||r.reviewedAt||r.dismissedAt);
- const verdict=r=>['verified safe','safe','legitimate'].includes(norm(r.expert_verdict||r.expertVerdict))?false:['confirmed threat','confirmed scam','scam'].includes(norm(r.expert_verdict||r.expertVerdict))?true:null;
+ const verdict=r=>norm(r.status)==='dismissed'?null:['verified safe','safe','legitimate'].includes(norm(r.expert_verdict||r.expertVerdict))?false:['confirmed threat','confirmed scam','scam'].includes(norm(r.expert_verdict||r.expertVerdict))?true:null;
  const scans=r=>r.scan_snapshot?.version===1?(r.scan_snapshot.assessments?.length?r.scan_snapshot.assessments:[r.scan_snapshot]):[];
  function modelDecision(r){
   const parts=scans(r).map(a=>a.checks?.message?.status==='completed' && typeof a.nlp_analysis?.is_scam==='boolean'?a.nlp_analysis.is_scam:null);
   return parts.includes(true)?true:parts.length&&parts.every(v=>v===false)?false:null;
  }
  const add=(obj,k)=>{obj[k]=(obj[k]||0)+1;};
- function summarize(reports,uid,{days=30,includeDemo=false,now=Date.now()}={}){
+ function summarize(reports,uid,{days=30,now=Date.now()}={}){
   const unique=[...new Map(reports.map(r=>[r.id,r])).values()];
   const own=unique.filter(r=>reviewer(r)===uid||r.assigned_to===uid);
-  const demoCount=own.filter(r=>r.is_demo===true).length;
-  const eligible=own.filter(r=>includeDemo||r.is_demo!==true);
+  const eligible=own.filter(r=>r.is_demo!==true);
   const start=days===null?-Infinity:now-days*86400000;
   const reviewed=eligible.filter(r=>reviewer(r)===uid&&closed(r)&&closedAt(r)!==null&&closedAt(r)>=start&&closedAt(r)<=now);
-  const result={demoCount,active:eligible.filter(r=>r.assigned_to===uid&&!closed(r)).length,total:reviewed.length,safe:0,threat:0,unknown:0,averageMs:null,timed:0,compared:0,agreed:0,warningToSafe:0,clearToThreat:0,agreement:null,risks:{SAFE:0,LOW:0,MEDIUM:0,HIGH:0,CRITICAL:0,'Not recorded':0},suspected:{},confirmed:{},tactics:{},registry:{'SEC advisory':0,'SEC registration':0,'DTI advisory':0,'DTI registration':0},checks:{},missingDates:eligible.filter(r=>reviewer(r)===uid&&closed(r)&&closedAt(r)===null).length};
+  const result={reviewed:reviewed.sort((a,b)=>closedAt(b)-closedAt(a)),active:eligible.filter(r=>r.assigned_to===uid&&!closed(r)).length,total:reviewed.length,safe:0,threat:0,unknown:0,averageMs:null,timed:0,compared:0,agreed:0,warningToSafe:0,clearToThreat:0,agreement:null,risks:{SAFE:0,LOW:0,MEDIUM:0,HIGH:0,CRITICAL:0,'Not recorded':0},suspected:{},confirmed:{},tactics:{},registry:{'SEC advisory':0,'SEC registration':0,'DTI advisory':0,'DTI registration':0},checks:{},missingDates:eligible.filter(r=>reviewer(r)===uid&&closed(r)&&closedAt(r)===null).length};
   for(const k of ['business','links','message'])result.checks[k]={completed:0,no_links:0,unavailable:0,not_checked:0,unknown:0};
   let duration=0;
   for(const r of reviewed){

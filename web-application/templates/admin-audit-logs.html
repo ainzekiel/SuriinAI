@@ -5,7 +5,7 @@
   <script src="/static/js/theme.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Suriin AI - Audit Logs. Track system-altering actions by admins and experts.">
+  <meta name="description" content="Suriin AI - Audit Logs. Review activity across all roles.">
   <title>Suriin AI - Audit Logs</title>
   <link rel="stylesheet" href="/static/css/style.css">
   <link rel="stylesheet" href="/static/css/theme.css">
@@ -146,7 +146,7 @@
       <main class="dashboard-main">
 
         <h1 class="dashboard-title">Audit Logs</h1>
-        <p class="dashboard-subtitle">Track system-altering actions by administrators and experts.</p>
+        <p class="dashboard-subtitle">Review account, scanning, case and administrative activity. Dates use your local time.</p>
 
         <!-- Action Bar with Search and Filters -->
         <div style="padding: var(--space-md) 0; display: flex; justify-content: flex-start; align-items: center; gap: var(--space-md); flex-wrap: wrap;">
@@ -156,7 +156,7 @@
               <circle cx="11" cy="11" r="8"></circle>
               <path d="m21 21-4.35-4.35"></path>
             </svg>
-            <input type="text" id="search-logs" class="form-input" placeholder="Search logs..." style="padding-left: 40px; max-width: 280px; width: 280px;">
+            <input type="text" id="search-logs" class="form-input" aria-label="Search audit history" placeholder="Search actor, ID, action or details" style="padding-left: 40px; max-width: 280px; width: 280px;">
           </div>
           <!-- Date Range Picker -->
           <div class="date-range-wrapper" style="display: flex; align-items: center; gap: 8px;">
@@ -168,14 +168,35 @@
             <option value="">All Roles</option>
             <option value="admin">Admin</option>
             <option value="expert">Expert</option>
+            <option value="user">General user</option>
+            <option value="system">System</option>
+            <option value="anonymous">Anonymous</option>
+          </select>
+          <select id="filter-outcome" class="role-select" aria-label="Activity status">
+            <option value="">All statuses</option>
+            <option value="success">Success</option>
+            <option value="pending">Pending</option>
+            <option value="partial">Partial</option>
+            <option value="failed">Failed</option>
+            <option value="denied">Denied</option>
+            <option value="unknown">Not recorded</option>
           </select>
           <select id="filter-action" class="role-select" style="width: auto; min-width: 180px;">
             <option value="">All Actions</option>
             <option value="SUSPEND_USER">Suspend User</option>
             <option value="REACTIVATE_USER">Reactivate User</option>
             <option value="ROLE_CHANGE">Role Change</option>
-            <option value="RELEASE_ASSIGNMENT">Assignment released</option><option value="ASSIGNMENT_CLAIMED">Assignment claimed</option><option value="CASE_STATUS_CHANGED">Case status changed</option>
-            <option value="CLAIM_REPORT">Claim Report</option>
+            <option value="ASSIGNMENT_CLAIMED">Claim report</option>
+<option value="RELEASE_ASSIGNMENT">Release case</option>
+<option value="CASE_STATUS_CHANGED">Change case status</option>
+<option value="CASE_DISMISS">Dismiss case</option>
+<option value="CASE_REQUEST">Reopen case request</option>
+<option value="CASE_REOPEN">Reopen case</option>
+<option value="CASE_DECLINE">Reject reopen request</option>
+<option value="CASE_RELEASE_REQUEST">Release case request</option>
+<option value="CASE_RELEASE_APPROVE">Approve release request</option>
+<option value="CASE_RELEASE_DECLINE">Reject release request</option>
+<option value="REVIEW_REPORT">Review report</option>
             <option value="RESOLVE_REPORT">Resolve Report</option>
           </select>
         </div>
@@ -185,6 +206,7 @@
           <div class="reports-header">
             <h2 class="reports-header__title">System Activity Log</h2>
             <div style="display: flex; align-items: center; gap: var(--space-md);">
+              {% if request.args.get("target") or request.args.get("event") %}<a href="/admin-audit-logs">View all events</a>{% endif %}
               <span class="reports-header__count" id="audit-count">0 entries</span>
               <!-- Export Button inside table header -->
               <button class="btn btn--ghost btn--sm" id="btn-export-pdf" style="display: flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,0.2);">
@@ -202,7 +224,7 @@
                   <th style="width: 20%; min-width: 180px;">Actor</th>
                   <th style="width: 15%; min-width: 120px;">Action</th>
                   <th style="width: 12%; min-width: 100px;">Target Type</th>
-                  <th style="width: 35%; min-width: 200px;">Details</th>
+                  <th style="width: 35%; min-width: 200px;">Status / details</th>
                 </tr>
               </thead>
               <tbody id="audit-tbody">
@@ -217,7 +239,7 @@
             <div class="empty-state" id="audit-empty" style="display:none; padding: var(--space-xl);">
               <div class="empty-state__icon">📋</div>
               <div class="empty-state__title">No audit entries found</div>
-              <p class="empty-state__desc">System actions will be logged here as admins and experts perform operations.</p>
+              <p class="empty-state__desc">Try another search or a wider date range.</p>
             </div>
           </div>
 
@@ -260,7 +282,7 @@
               <span class="event-drawer__v" id="event-timestamp">—</span>
             </div>
             <div class="event-drawer__kv">
-              <span class="event-drawer__k">Actor Email</span>
+              <span class="event-drawer__k">Actor / role</span>
               <span class="event-drawer__v" id="event-actor">—</span>
             </div>
             <div class="event-drawer__kv">
@@ -269,16 +291,16 @@
             </div>
           </div>
 
-          <!-- Network Footprint -->
+          <!-- Transaction -->
           <div class="event-drawer__section">
-            <div class="event-drawer__section-title">Network Footprint</div>
+            <div class="event-drawer__section-title">Transaction</div>
             <div class="event-drawer__kv">
-              <span class="event-drawer__k">IP Address</span>
-              <span class="event-drawer__v">—</span>
+              <span class="event-drawer__k">Module / record</span>
+              <span class="event-drawer__v" id="event-target">—</span>
             </div>
             <div class="event-drawer__kv">
-              <span class="event-drawer__k">User-Agent</span>
-              <span class="event-drawer__v">—</span>
+              <span class="event-drawer__k">Outcome</span>
+              <span class="event-drawer__v" id="event-outcome">—</span>
             </div>
           </div>
 
@@ -292,14 +314,14 @@
 
           <!-- Raw Payload - Collapsible -->
           <div class="event-drawer__section">
-            <details class="forensic-details" style="background: rgba(17, 24, 39, 0.4); border: 1px solid rgba(255,255,255,0.1); border-radius: var(--radius-md); overflow: hidden;">
+            <details class="forensic-details" style="background: var(--clr-bg-secondary); border: 1px solid var(--clr-border); border-radius: var(--radius-md); overflow: hidden;">
               <summary style="padding: var(--space-md) var(--space-lg); cursor: pointer; font-weight: 500; color: var(--clr-text-primary); display: flex; align-items: center; gap: 8px; user-select: none; transition: background 0.2s; list-style: none;">
                 <span style="font-size: 14px;">🔒</span>
-                <span>View Advanced Forensic Data (JSON)</span>
+                <span>View event fields (JSON)</span>
                 <span style="margin-left: auto; font-size: 12px; color: var(--clr-text-muted); transition: transform 0.2s;">▼</span>
               </summary>
               <div style="padding: 0 var(--space-lg) var(--space-lg);">
-                <pre class="code-block" style="background: #0d1117; border: 1px solid rgba(255,255,255,0.1); border-radius: var(--radius-sm); padding: var(--space-md); font-family: 'Fira Code', 'Consolas', monospace; font-size: 12px; overflow-x: auto; color: #e6edf3; margin: 0;"><code id="event-payload">{}</code></pre>
+                <pre class="code-block" style="background: var(--clr-bg-primary); border: 1px solid var(--clr-border); border-radius: var(--radius-sm); padding: var(--space-md); font-family: 'Fira Code', 'Consolas', monospace; font-size: 12px; overflow-x: auto; color: var(--clr-text-primary); margin: 0;"><code id="event-payload">{}</code></pre>
               </div>
             </details>
           </div>
@@ -318,6 +340,7 @@
   <script src="/static/js/auth.js"></script>
   <script src="/static/js/notification-bell.js"></script>
   <script src="/static/js/audit-logger.js"></script>
+  <script src="/static/js/case-review.js"></script>
   <script src="/static/js/admin-audit-logs.js"></script>
   <script src="/static/js/pdf-preview.js"></script>
 </body>

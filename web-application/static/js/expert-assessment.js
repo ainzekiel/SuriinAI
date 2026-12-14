@@ -13,11 +13,14 @@
  function disclosure(parent,title){const d=node('details');d.append(node('summary',title));parent.append(d);return d;}
  function render(r){
   const host=document.getElementById('expert-assessment');if(!host)return;host.replaceChildren();
-  const s=snapshot(r),header=node('section'),risk=node('strong',label(r));risk.className='expert-overall-risk'+(band(r)==='CRITICAL'?' expert-overall-risk--critical':'');header.append(node('h3','Automated assessment'),risk,node('p','Suspected category: '+(s?.scam_category||s?.scam_type||r.suspected_category||'Not recorded')));
+  const s=snapshot(r),header=node('section'),risk=node('strong',label(r));risk.className='expert-overall-risk'+(band(r)==='CRITICAL'?' expert-overall-risk--critical':'');header.append(node('h3','Automated assessment'),risk,node('p','Model-suggested category (unverified): '+(s?.scam_category||s?.scam_type||r.suspected_category||'Not recorded')));
   if(s?.explanation||r.summary)header.append(node('p',s?.explanation||r.summary));
   if(!s)header.append(node('p','Detailed scan checks were not recorded for this older report. Missing findings are not evidence of safety.'));
 
   if(r.expert_category)header.append(node('p','Expert category: '+readableLabel(r.expert_category)));
+  window.CaseReview?.summary(header,r);
+  if(String(r.status).toLowerCase()==='dismissed' && !document.getElementById('modal-final-verdict-display'))header.append(node('h3','Dismissed'),node('p',r.verdict_reason||r.dismissalNotes||'No closure explanation recorded.'));
+  if(r.release_request){const pending=node('aside','Release request pending — waiting for administrator approval. The case remains assigned to the current expert until a decision is made.');pending.className='case-request-status';pending.setAttribute?.('role','status');header.append(pending);}
   host.append(header);
   const evidence=node('section');evidence.append(node('h3','Submitted evidence'));
   const items=[...(r.evidence_items||[])].sort((a,b)=>(a.order||0)-(b.order||0));
@@ -39,7 +42,7 @@
    const scans=s.assessments?.length?s.assessments:[s];
    if(scans.length>1)checks.append(node('p','The overall score summarizes the highest-risk assessment. Expand each check to review all recorded assessments.'));
    for(const [key,title] of [['business','Business checks'],['links','Link checks'],['message','Message checks']]){
-    const d=disclosure(checks,title+' · '+checkSummary(scans,key));
+    const d=disclosure(checks,title+' · '+checkSummary(scans,key));d.open=true;
     for(const [i,a] of scans.entries()){
      const state=a.checks?.[key]?.status;
      const section=node('div');section.className='assessment-check';if(scans.length>1)section.append(node('h4','Assessment '+(i+1)));
@@ -58,6 +61,7 @@
       section.append(node('p',a.model_warning?'Scam warning signs found':'No strong warning signs found'));
       if(a.nlp_analysis?.explanation)section.append(node('p',a.nlp_analysis.explanation));
       const indicators=a.indicators||a.nlp_analysis?.indicators||[];
+      if((a.techniques||[]).length || a.nlp_analysis?.scam_type)section.append(node('small','Category and tactic predictions below are unverified model suggestions. They may be incorrect even when the scam warning is correct; confirm them against the quoted evidence.'));
       for(const t of a.techniques||[]){const text=t.label||t.name||'Predicted tactic';section.append(node('p','Model-suggested tactic: '+text));}
       for(const finding of indicators){const p=node('p',(finding.name||finding.label||'Supported indicator')+': '+(finding.text||''));if(finding.source_message_id){const item=items.find(x=>x.message_id===finding.source_message_id);p.append(node('small',' · '+(item?'Message '+item.message_number:'Evidence reference '+finding.source_message_id)));}section.append(p);}
      }

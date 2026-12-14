@@ -1,0 +1,20 @@
+#recovery-form .reset-input { position: relative; width: 100%; }
+#recovery-form .reset-input input { width: 100%; padding-right: 3.25rem; }
+#recovery-form .reset-toggle {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  display: grid; place-items: center; width: 42px; height: 42px;
+  padding: 0; margin: 0; border: 0; border-radius: 10px;
+  background: transparent; color: var(--clr-text-primary); cursor: pointer;
+}
+#recovery-form .reset-toggle:hover { background: rgba(125,110,255,.15); }
+#recovery-form .reset-toggle:focus-visible { outline: 2px solid var(--clr-accent); }
+.reset-track { height: 6px; background: var(--clr-border); border-radius: 8px; overflow: hidden; margin-top: 6px; }
+.reset-track span { display: block; width: 0; height: 100%; border-radius: inherit; }
+#reset-rating, #reset-match { font-size: .82rem; line-height: 1.5; }
+#reset-match:empty { display: none; }
+#recovery-form[data-saved] .recovery-field,
+#recovery-form[data-saved] button[type="submit"] { display: none; }
+#recovery-form[data-saved] #recovery-message {
+  padding: 1rem; border-radius: 12px; background: rgba(34,197,140,.12); border: 1px solid #259f79;
+  color: var(--clr-text-primary); font-weight: 600; line-height: 1.6;
+}

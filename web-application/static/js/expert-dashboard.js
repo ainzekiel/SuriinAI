@@ -233,6 +233,13 @@ function setupActions() {
           if (overrideBanner) overrideBanner.style.display = 'none';
         }
 
+        const dismissing = verdict === 'Dismissed';
+        document.getElementById('case-review-actions').hidden = !dismissing;
+        if (dismissing) {
+          safetySection.style.display = remSection.style.display = 'none';
+          if (overrideBanner) overrideBanner.style.display = 'none';
+        }
+        verdictToggles.forEach(item=>item.setAttribute('aria-pressed',String(item===toggle)));
         // Update submit button state
         validateSubmitButton();
       });
@@ -259,6 +266,7 @@ function setupActions() {
       const target = document.getElementById('modal-safety-justification');
       if (target) {
         target.value = getSafetyTemplateText(val);
+        showModalToast('Replace the template placeholders with verified evidence and your case-specific findings before saving.', 'info');
         target.focus();
         validateSubmitButton();
       }
@@ -274,6 +282,8 @@ function setupActions() {
       const target = document.getElementById('modal-remediation-plan');
       if (target) {
         target.value = getRemediationTemplateText(val);
+        target.dataset.templateText = target.value;
+        showModalToast('Edit these recommended actions to fit this case before saving.', 'info');
         target.focus();
         validateSubmitButton();
       }
@@ -294,6 +304,11 @@ function setupActions() {
     const statusFilter = document.getElementById('filter-status');
 
     function updateTabStyles() {
+      const requests=currentTab==='requests';
+      document.getElementById('triage-panel').hidden=requests;
+      document.getElementById('request-panel').hidden=!requests;
+      document.getElementById('triage-count').hidden=requests;
+      document.getElementById('my-requests').setAttribute('aria-pressed',String(requests));
       const isAll = currentTab === 'all';
       if(tabOpen){tabOpen.style.borderBottomColor=currentTab==='open'?'var(--clr-accent)':'transparent';tabOpen.style.color=currentTab==='open'?'var(--clr-accent)':'var(--clr-text-secondary)';tabOpen.setAttribute('aria-pressed',String(currentTab==='open'));}
       tabAll.setAttribute('aria-pressed',String(isAll));tabMine.setAttribute('aria-pressed',String(currentTab==='mine'));
@@ -306,6 +321,9 @@ function setupActions() {
       if (statusFilterLabel) statusFilterLabel.style.display = isAll ? '' : 'none';
       if (statusFilter) statusFilter.style.display = isAll ? '' : 'none';
     }
+    document.getElementById('my-requests').onclick=()=>{
+      currentTab='requests';updateTabStyles();loadMyRequests();
+    };
     tabOpen?.addEventListener('click',()=>{currentTab='open';document.getElementById('filter-status').value='all';triageCurrentPage=1;updateTabStyles();renderTriageTable();});
     // Set initial styles
     updateTabStyles();
@@ -418,7 +436,13 @@ function setupModalControls() {
   if (cancelBtn) cancelBtn.addEventListener('click', closeReviewModalUI);
 
   if (overlay) {
-    overlay.addEventListener('click', (event) => {
+    overlay.addEventListener('pointerdown', event => {
+      if (!selectedReport || ['resolved','reviewed','dismissed','confirmed'].includes(String(selectedReport.status).toLowerCase()) || selectedReport.assigned_to === window.__suriinAuth?.user?.id) return;
+      if (event.target.closest('.expert-review-column')) {
+        showModalToast(selectedReport.assigned_to ? 'This case belongs to another expert. Only the assigned expert can investigate it.' : 'Claim this case first using Claim Investigation before investigating or editing the report.', 'error');
+      }
+    }, true);
+    overlay.addEventListener('click' , (event) => {
       if (event.target === overlay) {
         closeReviewModalUI();
       }
@@ -459,7 +483,7 @@ async function loadTriageReports() {
   if (!db) return;
   if (unsubscribe_loadTriageReports) unsubscribe_loadTriageReports();
   return new Promise(resolve => {
-    unsubscribe_loadTriageReports = db.table('scam_reports').filter('status', 'in', ['Unassigned','Pending','Under Review','Investigating','Under Investigation']).sort('created_at','desc').limit(20).subscribe(snapshot => {
+    unsubscribe_loadTriageReports = db.table('scam_reports').sort('created_at','desc').limit(20).subscribe(snapshot => {
       triageReports = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })); updatePlatformFilterOptions(); renderTriageTable(); renderStats();
       resolve();
     }, error => { console.error('Unable to load records:', error); resolve(); });
@@ -504,22 +528,25 @@ const reportsPerPage = 10;
 function validateSubmitButtonState() {
   const button=document.getElementById('submit-review-btn');if(!button)return;
   const mine=selectedReport?.assigned_to===window.__suriinAuth?.user?.id;
-  const canSubmit = mine && !['resolved','reviewed','dismissed','confirmed'].includes(String(selectedReport?.status).toLowerCase());
+  const canSubmit = mine && !selectedReport?.release_request && !['resolved','reviewed','dismissed','confirmed'].includes(String(selectedReport?.status).toLowerCase());
   button.disabled=!canSubmit;button.style.opacity=canSubmit?'1':'.5';button.style.cursor=canSubmit?'pointer':'not-allowed';
   for(const id of ['remediation-required-hint','safety-required-hint']){const el=document.getElementById(id);if(el)el.style.display='none';}
 }
 
 function getVisibleReports() {
-  const sortMode = document.getElementById('sort-risk')?.value || 'risk-desc';
+  const sortMode = document.getElementById('sort-risk')?.value || 'newest';
   const platform = document.getElementById('filter-platform')?.value || 'all';
   const statusFilter = document.getElementById('filter-status')?.value || 'all';
   const auth = window.__suriinAuth;
 
-  const filtered = triageReports.filter((report) => {
+  const cases=new Map(allReports.map(report=>[report.id,report]));
+  for(const report of triageReports)cases.set(report.id,report);
+  const filtered = [...cases.values()].filter((report) => {
+    if (!['Unassigned','Under Investigation'].includes(normalizeStatus(report.status))) return false;
     if (platform !== 'all' && extractPlatform(report.url) !== platform) return false;
     if (statusFilter !== 'all' && normalizeStatus(report.status) !== statusFilter) return false;
     
-    if(currentTab==='open')return !report.assigned_to;
+    if(currentTab==='open')return !report.assigned_to && normalizeStatus(report.status)==='Unassigned';
     if (currentTab === 'mine') {
       if (!auth || !auth.user) return false;
       return report.assigned_to === auth.user.id;
@@ -544,6 +571,37 @@ function getVisibleReports() {
   });
 
   return filtered;
+}
+
+let requestListVersion=0;
+async function loadMyRequests(){
+  const version=++requestListVersion;
+  const rows=document.getElementById('my-request-rows'),state=document.getElementById('my-request-state');
+  rows.replaceChildren();state.textContent='Loading requests…';
+  try{
+    const {data,error}=await window.__suriinSupabase.rpc('my_case_requests');
+    if(error)throw error;
+    if(version!==requestListVersion)return;
+    for(const request of data){
+      const row=rows.insertRow(),button=document.createElement('button');
+      button.type='button';button.className='btn btn--ghost btn--sm';button.textContent=ExpertAssessment.shortRef(request.case_id);
+      const status=request.decision==='Approved'?'Accepted':request.decision;
+      const submitted=new Date(request.submitted_at).toLocaleString();
+      row.insertCell().append(button);
+      for(const value of [request.request_type,submitted,status])row.insertCell().textContent=value;
+      row.onclick=()=>{
+        const list=document.getElementById('my-request-list');
+        list.replaceChildren();
+        for(const [label,value] of [['Case ID',request.case_id],['Request type',request.request_type],['Submitted',submitted],['Status',status],['Request explanation',request.explanation],['Supervisor decision reason',request.decision_reason]]){
+          if(!value)continue;
+          const title=document.createElement('strong'),detail=document.createElement('p');
+          title.textContent=label;detail.textContent=value;list.append(title,detail);
+        }
+        document.getElementById('my-request-dialog').showModal();
+      };
+    }
+    state.textContent=data.length?'':'No requests yet. Your release and reopening requests will appear here after you submit them.';
+  }catch{if(version===requestListVersion)state.textContent='Requests are unavailable. Refresh and check the case review migration.';}
 }
 
 function renderTriageTable() {
@@ -715,6 +773,10 @@ async function openReviewModal(reportId) {
     return;
   }
 
+  if(['Resolved','Dismissed'].includes(normalizeStatus(report.status))){
+    location.assign('/expert-resolved?report_id='+encodeURIComponent(reportId));
+    return;
+  }
   selectedReportId = reportId;
   selectedReport = report;
 
@@ -850,7 +912,7 @@ async function openReviewModal(reportId) {
 
   // Reset verdict toggle buttons
   const verdictToggles = document.querySelectorAll('.verdict-toggle');
-  verdictToggles.forEach(t => t.classList.remove('active'));
+  verdictToggles.forEach(t => {t.classList.remove('active');t.setAttribute('aria-pressed','false');});
 
   // Always reset button labels/icons to defaults to avoid stuck loading
   if (submitBtn) {
@@ -931,7 +993,7 @@ async function openReviewModal(reportId) {
   const currentStatus = normalizeStatus(report.status);
   const assignedTo = report.assigned_to;
   const releaseButton=document.getElementById('expert-release-case');
-  if(releaseButton){releaseButton.hidden=assignedTo!==window.__suriinAuth?.user?.id||['resolved','reviewed','dismissed','confirmed'].includes(String(report.status).toLowerCase());releaseButton.onclick=openExpertRelease;}
+  if(releaseButton){releaseButton.hidden=!!report.release_request||assignedTo!==window.__suriinAuth?.user?.id||['resolved','reviewed','dismissed','confirmed'].includes(String(report.status).toLowerCase());releaseButton.onclick=openExpertRelease;}
 
   const currentUid = auth?.user?.id;
 
@@ -970,21 +1032,26 @@ async function openReviewModal(reportId) {
     verdictToggles.forEach(t => t.disabled = true);
   }
   const reviewClosed = ['resolved','reviewed','dismissed','confirmed'].includes(String(report.status).toLowerCase());
-  const canReview = assignedTo === currentUid && !reviewClosed;
+  const canReview = !!currentUid && assignedTo === currentUid && !reviewClosed && !report.release_request;
   verdictToggles.forEach(toggle => { toggle.disabled = !canReview; });
 
-  const menu=document.getElementById('expert-case-menu');if(menu){menu.hidden=!canReview;menu.open=false;}
+
   const state=document.getElementById('expert-review-state');if(state)state.textContent=reviewClosed?'Review complete. The saved verdict and explanation are read-only.':canReview?'Assigned to you. Save your investigation at any time; submitting a verdict closes the case.':assignedTo?'Another expert is reviewing this case. Evidence is read-only.':'Claim this case to begin your review.';
   for (const input of [reasonEl, safetyEl, remPlanEl, notesEl]) {
     if (input) input.disabled = !canReview;
   }
   if (categoryInput) categoryInput.disabled = !canReview;
+  for (const id of ['safety-templates', 'remediation-templates']) { const input = document.getElementById(id); if (input) input.disabled = !canReview; }
+  if (remPlanEl) delete remPlanEl.dataset.templateText;
   if (!canReview && submitBtn) submitBtn.disabled = true;
   // STATE 3: Claimed by me -> fallthrough to default enabled state
 
   const saveNotes=document.getElementById('expert-save-notes');
   if(saveNotes){saveNotes.hidden=assignedTo!==currentUid||['Resolved','Reviewed','Dismissed','Confirmed'].includes(report.status);saveNotes.onclick=saveExpertInvestigation;}
+  if(report.release_request && state)state.textContent='Release request pending — waiting for administrator approval. This case remains assigned to the current expert; verdict submission is paused until the request is decided.';
   const saveStatus=document.getElementById('expert-save-status');if(saveStatus)saveStatus.textContent='';
+  window.CaseReview?.controls(document.getElementById('case-review-actions'),report,'expert',currentUid);
+  document.getElementById('case-review-actions').hidden = !reviewClosed && !report.release_request;
   openReviewModalUI();
 }
 
@@ -1017,15 +1084,6 @@ async function claimInvestigation() {
 
     console.log('[SuriinAI Expert] Successfully claimed report:', selectedReportId);
 
-    // Log audit event
-    if (typeof window.logAuditEvent === 'function') {
-      await window.logAuditEvent({
-        action: 'CLAIM_REPORT',
-        targetId: selectedReportId,
-        targetType: 'report',
-        details: `Claimed report #${selectedReportId.slice(-4)} for investigation`
-      });
-    }
 
     // Update local cache
     if (selectedReport) {
@@ -1034,25 +1092,7 @@ async function claimInvestigation() {
       selectedReport.assigned_email = auth.user.email;
     }
 
-    // ── Send notification to the user who submitted the report ─────────────
-    if (selectedReport && !selectedReport.is_demo && selectedReport.user_id) {
-      try {
-        await db.table('user_notifications').insert({
-          user_id: selectedReport.user_id,
-          reportId: selectedReportId,
-          type: 'status_update',
-          status: 'Under Investigation',
-          message: `Your report (ID: #${selectedReportId.slice(-4)}) has been assigned to a security analyst and is now under investigation.`,
-          isRead: false,
-          created_at: new Date().toISOString(),
-          sentBy: auth.user.id,
-          sentByEmail: auth.user.email || ''
-        });
-        console.log('[SuriinAI Expert] User notification sent for claimed report:', selectedReportId);
-      } catch (notifErr) {
-        console.warn('[SuriinAI Expert] Failed to send user notification (non-blocking):', notifErr);
-      }
-    }
+    // PostgreSQL notifies the reporter only when the assignment changes.
 
     // Close modal, show toast, then refresh table
     closeReviewModalUI();
@@ -1103,6 +1143,7 @@ async function submitReview() {
   const db   = window.__suriinRecords;
   const auth = window.__suriinAuth;
   if (!db || !auth?.user) return;
+  if (reviewReport.assigned_to !== auth.user.id) { showModalToast('Claim this case before investigating or saving a review.', 'error'); return; }
 
   const statusEl       = document.getElementById('modal-status');
   const notesEl        = document.getElementById('modal-expert-notes');
@@ -1112,6 +1153,10 @@ async function submitReview() {
   const submitBtn      = document.getElementById('submit-review-btn');
 
   const rawSelection    = statusEl ? statusEl.value : '';
+  if (rawSelection === 'Dismissed') {
+    document.getElementById('case-review-actions').querySelector('[data-submit-dismiss]')?.click();
+    return;
+  }
   const expertNotes     = notesEl ? notesEl.value.trim() : '';
   const remediationPlan = rawSelection === 'Confirmed Threat' && remPlanEl ? remPlanEl.value.trim() : '';
   const safetyJust      = rawSelection === 'Verified Safe' ? safetyEl?.value.trim()||'' : '';
@@ -1134,6 +1179,7 @@ async function submitReview() {
 
   // Remediation plan required only for Confirmed Threat verdict when visible
   const isRemVisible = remSection && remSection.style.display !== 'none';
+  if (rawSelection === 'Confirmed Threat' && remediationPlan && remediationPlan === remPlanEl?.dataset?.templateText?.trim()) { showModalToast('Edit the recommended-actions template to address this case before saving.', 'error'); remPlanEl.focus(); return; }
   if (rawSelection === 'Confirmed Threat' && !remediationPlan) {
     showModalToast('Please add recommended actions before submitting the review.', 'error');
     document.getElementById('modal-remediation-plan')?.focus();
@@ -1178,16 +1224,6 @@ async function submitReview() {
     await docRef.update(updatePayload);
     console.log('[SuriinAI Expert] Review submitted for report:', reviewId);
 
-    // Log audit event
-    if (typeof window.logAuditEvent === 'function') {
-      await window.logAuditEvent({
-        action: 'REVIEW_REPORT',
-        targetId: reviewId,
-        targetType: 'report',
-        details: `Resolved report #${reviewId.slice(-4)}${expertVerdict ? ` with verdict: ${expertVerdict}` : ''}`,
-        metadata: { status, expertVerdict, expertNotes: expertNotes.substring(0, 100) }
-      });
-    }
 
     // ── Trigger server-side email + in-app notification ──────────────────
     try {
@@ -1355,6 +1391,7 @@ function buildStatusBadge(status) {
     return '<span class="badge badge--investigating">Under Investigation</span>';
   }
 
+  if(normalized==='Dismissed') return '<span class="badge">Dismissed</span>';
   if (normalized === 'Resolved') {
     return '<span class="badge badge--reviewed">Resolved</span>';
   }
@@ -1364,9 +1401,10 @@ function buildStatusBadge(status) {
 
 function normalizeStatus(status) {
   const s = String(status || 'Unassigned');
-  if (s === 'Pending') return 'Unassigned';
-  if (s === 'Under Review' || s === 'Investigating') return 'Under Investigation';
-  if (s === 'Reviewed') return 'Resolved';
+  if (['pending','unassigned'].includes(s.trim().toLowerCase())) return 'Unassigned';
+  if (['under review','investigating','under investigation','reviewing'].includes(s.trim().toLowerCase())) return 'Under Investigation';
+  if (['resolved','confirmed','reviewed'].includes(s.toLowerCase())) return 'Resolved';
+  if(s.toLowerCase()==='dismissed')return 'Dismissed';
   return s;
 }
 
@@ -1485,8 +1523,10 @@ function showModalToast(message, type = 'info') {
     const toast = document.createElement('div');
     toast.className = `modal-inline-toast toast toast--${type}`;
     toast.style.cssText = 'flex: 1 1 100%; order: -1; margin-bottom: var(--space-sm); text-align: center;';
+    toast.setAttribute('role', 'alert');
     toast.textContent = message;
     footer.prepend(toast);
+    toast.scrollIntoView({block: 'nearest', behavior: 'smooth'});
 
     setTimeout(() => {
       toast.classList.add('removing');
@@ -1535,7 +1575,8 @@ function showDashboardToast(message, type = 'info') {
     max-width: 400px;
     word-wrap: break-word;
   `;
-  toast.textContent = message;
+  toast.setAttribute('role', 'alert');
+    toast.textContent = message;
   container.appendChild(toast);
 
   // Animate in
@@ -1686,23 +1727,40 @@ async function openExpertRelease(){
  try{const doc=await window.__suriinRecords.table('scam_reports').record(selectedReportId).get();releaseSnapshot=doc.data();if(!releaseSnapshot||releaseSnapshot.assigned_to!==window.__suriinAuth.user.id||['resolved','reviewed','dismissed','confirmed'].includes(String(releaseSnapshot.status).toLowerCase()))throw Error();}catch{showModalToast('Case unavailable or no longer assigned to you.','error');return;}
  const dialog=document.getElementById('expert-release-dialog');dialog.oncancel=event=>{if(expertReleaseBusy)event.preventDefault();};
  document.getElementById('expert-release-form').reset();document.getElementById('expert-release-feedback').textContent='';
+ const releaseTemplates={
+  'Outside my expertise':'This case requires expertise in [area] because [case detail].',
+  'Unable to continue':'I cannot complete this review because [reason]. The next reviewer should check [detail].'
+ };
+ const explanation=document.getElementById('expert-release-other');
+ explanation.removeAttribute('aria-invalid');
+ explanation.oninput=()=>{explanation.removeAttribute('aria-invalid');document.getElementById('expert-release-feedback').textContent='';};
+ document.getElementById('expert-release-reason').onchange=event=>{
+  explanation.value=releaseTemplates[event.target.value]||'';
+  explanation.focus();
+ };
  document.getElementById('expert-release-cancel').onclick=()=>dialog.close();
  document.getElementById('expert-release-form').onsubmit=async event=>{
   event.preventDefault();if(expertReleaseBusy)return;
-  const choice=document.getElementById('expert-release-reason').value,extra=document.getElementById('expert-release-other').value.trim();
-  const reason=choice==='Other'?extra:choice+(extra?': '+extra:'');
+  const reason=explanation.value.trim();
   const feedback=document.getElementById('expert-release-feedback');
-  if(reason.length<3||reason.length>1000){feedback.textContent='Enter a reason between 3 and 1000 characters.';return;}
+  if(/\[[^\]]+\]/.test(reason)){feedback.textContent='Replace the template placeholders with your case details.';explanation.setAttribute('aria-invalid','true');explanation.focus();return;}
+  if(reason.length<12||reason.length>1000){feedback.textContent='Enter a release explanation of 12 to 1000 characters.';explanation.setAttribute('aria-invalid','true');explanation.focus();return;}
   expertReleaseBusy=true;document.getElementById('expert-release-confirm').disabled=true;document.getElementById('expert-release-cancel').disabled=true;
   try{
    const r=releaseSnapshot;
-   const {error}=await window.__suriinSupabase.rpc('release_case_assignment',{p_report_id:releaseId,p_reason:reason,p_expected_owner:window.__suriinAuth.user.id,p_expected_claim:r.claimedAt||r.claimed_at||null});
+   const {error}=await window.__suriinSupabase.rpc('case_review_action',{p_id:releaseId,p_reason:reason,p_category:null,p_action:'release_request',p_version:r.review_revision||''});
    if(error)throw error;
+  }catch(error){
+   feedback.textContent=error.code==='PGRST202'||error.message==='Unknown review action'
+    ? 'Release requests are unavailable. Ask your administrator to install the current case review migration.'
+    : error.message || 'The request could not be sent. Refresh the case and try again.';
+   return;
+  }
+  finally{expertReleaseBusy=false;document.getElementById('expert-release-confirm').disabled=false;document.getElementById('expert-release-cancel').disabled=false;}
    dialog.close();closeReviewModalUI();selectedReport=null;selectedReportId=null;
    document.getElementById('submit-review-btn').disabled=true;
-   await loadTriageReports();await renderStats();
-  }catch{feedback.textContent='Could not release this case. It may have been reassigned or closed. Reopen it before trying again.';}
-  finally{expertReleaseBusy=false;document.getElementById('expert-release-confirm').disabled=false;document.getElementById('expert-release-cancel').disabled=false;}
+   showDashboardToast('Release requested. Your supervisor can now review it.','success');
+   Promise.allSettled([loadTriageReports(),renderStats()]);
  };
  dialog.showModal();
 }
@@ -1714,6 +1772,8 @@ async function saveExpertInvestigation(){
  const category=document.getElementById('expert-category')?.value.trim()||null;
  const safety=document.getElementById('modal-safety-justification')?.value.trim()||'';
  const actions=document.getElementById('modal-remediation-plan')?.value.trim()||'';
+ if (/\[(?:verified evidence and independent source|checks performed and findings)\]/.test(safety)) { showModalToast('Complete the justification template with verified evidence before saving.', 'error'); return; }
+ if (actions && actions === document.getElementById('modal-remediation-plan')?.dataset?.templateText?.trim()) { showModalToast('Edit the recommended-actions template to address this case before saving.', 'error'); return; }
  button.disabled=true;status.textContent='Saving…';
  try{
   const ref=window.__suriinRecords.table('scam_reports').record(id),doc=await ref.get();

@@ -61,6 +61,7 @@ async function initSettings(user, role) {
       .then((userDoc) => {
         if (userDoc.exists) {
           const data = userDoc.data();
+          for (const key of ['gender', 'address']) document.getElementById('settings-' + key).value = data[key] ?? user.user_metadata?.[key] ?? '';
           if (createdEl && data.createdAt)   createdEl.textContent  = formatSettingsDate(data.createdAt);
           if (lastLoginEl && data.lastLogin) lastLoginEl.textContent = formatSettingsDate(data.lastLogin);
           if (displayNameInput && data.displayName) displayNameInput.value = data.displayName;
@@ -88,6 +89,8 @@ function setupUpdateProfileForm(user, db) {
     e.preventDefault();
     const firstName   = (document.getElementById('settings-first-name')?.value  || '').trim();
     const lastName    = (document.getElementById('settings-last-name')?.value   || '').trim();
+    const gender = document.getElementById('settings-gender').value;
+    const address = document.getElementById('settings-address').value.trim();
     const phone       = (document.getElementById('settings-phone')?.value       || '').trim();
     const displayName = (document.getElementById('settings-display-name')?.value || '').trim()
                         || [firstName, lastName].filter(Boolean).join(' ')
@@ -104,7 +107,7 @@ function setupUpdateProfileForm(user, db) {
 
     try {
       if (!db) throw new Error('Account service unavailable. Please refresh and retry.');
-      const update = { firstName, lastName, phone };
+      const update = { firstName, lastName, phone, gender, address };
       if (displayName) update.displayName = displayName;
       await db.table('users').record(user.id).update(update);
       if (displayName) await window.suriinSession.updateProfile({ displayName });
@@ -497,40 +500,40 @@ function setupDataPrivacyControls(user, db) {
 
       // Enhanced confirmation dialog with email verification - DARK THEME
       const confirmationHtml = `
-        <div style="font-family: system-ui, -apple-system, sans-serif; color: #F3F4F6; padding: 0 24px;">
+        <div style="font-family: system-ui, -apple-system, sans-serif; color: var(--clr-text-primary); padding: 0 24px;">
           <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 12px; padding: 16px; margin-bottom: 20px;">
             <h3 style="color: #ef4444; margin: 0 0 12px 0; font-size: 18px; display: flex; align-items: center; gap: 8px;">
               <svg width="24" height="24" fill="none" stroke="#ef4444" stroke-width="2"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
               Delete Account Permanently
             </h3>
-            <p style="color: #fca5a5; margin: 0; font-size: 14px; line-height: 1.5;">
-              This action <strong style="color: #F3F4F6;">CANNOT be undone</strong>. Your account and personal data will be permanently removed from our servers.
+            <p style="color: var(--clr-text-primary); margin: 0; font-size: 14px; line-height: 1.5;">
+              This action <strong style="color: var(--clr-text-primary);">CANNOT be undone</strong>. Your account and personal data will be permanently removed from our servers.
             </p>
           </div>
           
-          <div style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 16px; margin-bottom: 20px;">
-            <h4 style="margin: 0 0 12px 0; font-size: 14px; color: #F3F4F6;">What will happen:</h4>
-            <ul style="margin: 0; padding-left: 20px; color: #9CA3AF; font-size: 13px; line-height: 1.6;">
+          <div style="background: var(--clr-bg-primary); border: 1px solid var(--clr-border); border-radius: 12px; padding: 16px; margin-bottom: 20px;">
+            <h4 style="margin: 0 0 12px 0; font-size: 14px; color: var(--clr-text-primary);">What will happen:</h4>
+            <ul style="margin: 0; padding-left: 20px; color: var(--clr-text-secondary); font-size: 13px; line-height: 1.6;">
               <li>Your account will be permanently deleted from Supabase Auth</li>
               <li>Your profile will be removed from our database</li>
-              <li>Your submitted reports will be <strong style="color: #F3F4F6;">anonymized</strong> (reporter changed to 'anonymous')</li>
+              <li>Your submitted reports will be <strong style="color: var(--clr-text-primary);">anonymized</strong> (reporter changed to 'anonymous')</li>
               <li>Report evidence and threat data will be preserved to help protect others</li>
             </ul>
           </div>
           
           <div style="margin-bottom: 16px;">
-            <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; color: #F3F4F6;">
+            <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; color: var(--clr-text-primary);">
               <input type="checkbox" id="delete-confirm-checkbox" style="margin-top: 2px; accent-color: #ef4444;">
               <span>I understand this action cannot be undone and I want to permanently delete my account.</span>
             </label>
           </div>
           
           <div style="margin-bottom: 20px;">
-            <label style="display: block; font-size: 13px; color: #6B7280; margin-bottom: 6px;">
-              To confirm, type your email address: <strong style="color: #F3F4F6;">${user.email}</strong>
+            <label style="display: block; font-size: 13px; color: var(--clr-text-secondary); margin-bottom: 6px;">
+              To confirm, type your email address: <strong style="color: var(--clr-text-primary);">${user.email}</strong>
             </label>
             <input type="email" id="delete-confirm-email" placeholder="Enter your email" 
-              style="width: 100%; padding: 10px 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; font-size: 14px; color: #F3F4F6; box-sizing: border-box; outline: none;">
+              style="width: 100%; padding: 10px 12px; background: var(--clr-bg-primary); border: 1px solid var(--clr-border); border-radius: 8px; font-size: 14px; color: var(--clr-text-primary); box-sizing: border-box; outline: none;">
           </div>
         </div>
       `;
@@ -546,7 +549,7 @@ function setupDataPrivacyControls(user, db) {
       
       const modalContent = document.createElement('div');
       modalContent.style.cssText = `
-        background: rgba(17, 24, 39, 0.95); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; max-width: 540px; width: 100%;
+        background: var(--clr-bg-secondary); border: 1px solid var(--clr-border); border-radius: 12px; max-width: 540px; width: 100%;
         backdrop-filter: blur(24px) saturate(1.2); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5); padding-top: 24px;
       `;
       modalContent.innerHTML = confirmationHtml + `
@@ -554,7 +557,7 @@ function setupDataPrivacyControls(user, db) {
           <button id="confirm-delete-btn" style="flex: 1; padding: 12px; background: linear-gradient(135deg, #ef4444, #DC2626); color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; opacity: 0.5; transition: opacity 0.2s;" disabled>
             Delete My Account
           </button>
-          <button id="cancel-delete-btn" style="flex: 1; padding: 12px; background: transparent; color: #9CA3AF; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s;">
+          <button id="cancel-delete-btn" style="flex: 1; padding: 12px; background: transparent; color: var(--clr-text-secondary); border: 1px solid var(--clr-border); border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s;">
             Cancel
           </button>
         </div>

@@ -29,6 +29,14 @@ class ExplanationTests(unittest.TestCase):
             names = {item['name'] for item in extract_indicators(text)}
             self.assertFalse({'advance_fee', 'credential_request'} & names)
 
+    def test_indirect_requests_and_protective_language(self):
+        for text in ('Kailangan ko ang OTP ng bank account mo.', 'Kinahanglan nako ang imong OTP.', 'I need your password.'):
+            item = next(i for i in extract_indicators(text) if i['name'] == 'credential_request')
+            self.assertEqual(item['text'], text[item['start']:item['end']])
+        for text in ('Huwag mong ibigay ang OTP mo kahit kanino.', 'Hindi kailangan ko ang OTP.',
+                     'Babala: "Kailangan ko ang OTP".', 'I need my own password.', 'Ayaw gyud ipadala ang OTP.'):
+            self.assertNotIn('credential_request', [i['name'] for i in extract_indicators(text)])
+
     def test_social_proof_requires_a_claim_about_other_people(self):
         self.assertEqual(extract_indicators('Private offer: do not tell anyone.'), [
             {'name': 'secrecy', 'label': 'Request to keep it secret', 'text': 'do not tell anyone',

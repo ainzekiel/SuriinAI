@@ -1,3 +1,4 @@
+let signupInProgress = false;
 /**
  * auth.js — Suriin AI Authentication & Session Management
  * ═══════════════════════════════════════════════════════════════════════════
@@ -16,8 +17,7 @@
 // Supabase is initialized once by the shared browser runtime.
 const authInstance = window.suriinSession;
 const dbInstance = window.__suriinRecords;
-const GOOGLE_AGREEMENT_KEY = 'suriin_pending_google_agreement';
-const PRIVACY_VERSION = '2026-11-01';
+const PRIVACY_VERSION = '2026-11-09';
 const TERMS_VERSION = '2026-11-01';
 window.__suriinAuth = null;
 
@@ -241,6 +241,7 @@ function applyRoleAwareSharedNavigation(role) {
 // Add timeout to prevent infinite loading if Supabase stalls
 if (authInstance) {
   authInstance.observe(async (user) => {
+    if (signupInProgress) return;
   const overlay = document.getElementById('loading-overlay');
 
   if (user) {
@@ -249,6 +250,7 @@ if (authInstance) {
       // Ensure user document exists in PostgreSQL
       console.log('[SuriinAI Auth] Auth state changed - user signed in:', user.id);
       await completeGoogleAgreement(user);
+      if (document.body.dataset.awaitVerifiedSignIn === 'true') return;
       const profile = await fetchUserProfile(user);
       const role = profile.role;
       if(role !== 'admin') {
@@ -362,7 +364,10 @@ if (authInstance) {
 
       window.__suriinAuth = null;
       window.__suriinAuthData = null;
-      if (currentPage === 'login') showLoginError(errorMsg);
+      if (currentPage === 'login') {
+        showLoginError(errorMsg);
+        for (const id of ['login-btn','google-signin-btn']) { const button=document.getElementById(id); if(button){button.disabled=false;button.classList.remove('loading');} }
+      }
       else { window.location.href = '/?auth_error=1'; return; }
       if (overlay) overlay.classList.add('hidden');
     }
@@ -395,93 +400,76 @@ if (authInstance) {
   });
 }
 
-// Consent is requested only during signup or an explicit Google action.
+// Check persisted consent after authentication, before the first dashboard visit.
 async function completeGoogleAgreement(user) {
-  const pending = sessionStorage.getItem(GOOGLE_AGREEMENT_KEY);
-  if (!pending && !(currentPage === 'login' && window.suriinOAuthReturn)) return;
-  const isGoogle = user.app_metadata?.provider === 'google' ||
-    user.identities?.some(identity => identity.provider === 'google');
-  if (!isGoogle) {
-    sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
-    return;
+  if (currentPage !== 'login') return;
+  const record = dbInstance.table('users').record(user.id);
+  const doc = await record.get();
+  const profile = doc.exists ? doc.data() : {};
+  const metadata = user.user_metadata || {};
+  if ((profile.privacyAcceptedAt && profile.termsAcceptedAt) ||
+      (metadata.privacyAcceptedAt && metadata.termsAcceptedAt)) return;
+  document.getElementById('loading-overlay')?.classList.add('hidden');
+  if (!(await requestFirstLoginAgreement())) {
+    await authInstance.signOut();
+    throw new Error('Please accept the Privacy Policy and User Agreement to continue.');
   }
+  const acceptedAt = new Date().toISOString();
   try {
-    const receipt = JSON.parse(pending);
-    const age = Date.now() - Date.parse(receipt?.privacyAcceptedAt);
-    if (!window.suriinOAuthReturn || currentPage !== 'login' ||
-        receipt?.privacyPolicyVersion !== PRIVACY_VERSION || receipt?.termsVersion !== TERMS_VERSION ||
-        !Number.isFinite(age) || age < 0 || age > 30 * 60 * 1000) {
-      throw new Error('Please start Google sign-in again and review the agreement.');
-    }
-    await dbInstance.table('users').record(user.id).update({
-      privacyPolicyVersion: PRIVACY_VERSION, termsVersion: TERMS_VERSION,
-      privacyAcceptedAt: receipt.privacyAcceptedAt, termsAcceptedAt: receipt.privacyAcceptedAt
-    });
-    window.suriinOAuthReturn = false;
-    sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
+    await record.update({privacyPolicyVersion: PRIVACY_VERSION, termsVersion: TERMS_VERSION,
+      privacyAcceptedAt: acceptedAt, termsAcceptedAt: acceptedAt});
   } catch (error) {
     await authInstance.signOut();
-    sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
-    window.suriinOAuthReturn = false;
-    const wrapper = document.getElementById('login-wrapper');
-    if (wrapper) wrapper.style.display = '';
-    throw new Error('Google sign-in could not finish saving your agreement. Please try again.');
+    throw new Error('Your agreement could not be saved. Please sign in and try again.');
   }
 }
 
 class PrivacyAgreementModal {
-  constructor() {
-    this.modal = document.getElementById('privacy-agreement-modal');
+  constructor(id) {
+    this.modal = document.getElementById(id);
     if (!this.modal) return;
-    ['privacy-modal-close', 'privacy-decline-btn'].forEach(id => document.getElementById(id)?.addEventListener('click', () => this.finish(false)));
-    this.modal.querySelector('.modal__backdrop')?.addEventListener('click', () => this.finish(false));
-    document.getElementById('privacy-agree-btn')?.addEventListener('click', () => this.finish(true));
+    this.modal.querySelectorAll('.modal__close, [data-close-summary], .modal__backdrop').forEach(button => button.addEventListener('click', () => this.finish()));
     this.modal.addEventListener('keydown', event => {
-      if (event.key === 'Escape') { event.preventDefault(); this.finish(false); }
+      if (event.key === 'Escape') { event.preventDefault(); this.finish(); }
       if (event.key === 'Tab') {
-        const items = [...this.modal.querySelectorAll('button, a[href], input, summary')].filter(el => !el.disabled && el.getClientRects().length);
-        const first = items[0], last = items[items.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        const items = [...this.modal.querySelectorAll('button, a[href]')].filter(el => !el.disabled);
+        const first=items[0], last=items.at(-1);
+        if (event.shiftKey && document.activeElement===first) {event.preventDefault();last.focus();}
+        else if (!event.shiftKey && document.activeElement===last) {event.preventDefault();first.focus();}
       }
     });
   }
-  request(required = false) {
-    if (!this.modal) return Promise.resolve(false);
-    document.getElementById('privacy-required-message').hidden = !required;
-    if (this.pending) return this.pending;
-    this.previousFocus = document.activeElement;
-    this.previousOverflow = document.body.style.overflow;
-    this.modal.classList.remove('modal--hidden');
-    this.modal.querySelector('.modal__body').scrollTop = 0;
-    document.body.style.overflow = 'hidden';
-    document.getElementById('privacy-modal-close').focus();
-    this.pending = new Promise(resolve => this.resolve = resolve);
-    return this.pending;
+  request() {
+    if (!this.modal) return;
+    this.previousFocus=document.activeElement; this.previousOverflow=document.body.style.overflow;
+    this.modal.classList.remove('modal--hidden');document.body.style.overflow='hidden';
+    this.modal.querySelector('.modal__close').focus();
   }
-  finish(accepted) {
-    if (!this.resolve) return;
-    const consent = document.getElementById('signup-privacy-consent');
-    if (consent) consent.checked = accepted;
-    this.modal.classList.add('modal--hidden');
-    document.body.style.overflow = this.previousOverflow;
+  finish() {
+    this.modal.classList.add('modal--hidden');document.body.style.overflow=this.previousOverflow;
     this.previousFocus?.focus();
-    const resolve = this.resolve;
-    this.resolve = null; this.pending = null;
-    resolve(accepted);
   }
 }
-const privacyModal = new PrivacyAgreementModal();
-document.querySelectorAll('#signup-privacy-link, [data-privacy-dialog]').forEach(link => link.addEventListener('click', event => {
-  event.preventDefault();
-  privacyModal.request();
-}));
-document.getElementById('signup-privacy-consent')?.addEventListener('change', event => {
-  if (event.target.checked) {
-    event.target.checked = false;
-    privacyModal.request();
-  }
-});
+const privacyModal=new PrivacyAgreementModal('privacy-agreement-modal');
+const termsModal=new PrivacyAgreementModal('terms-agreement-modal');
+for (const [selector,modal] of [['[data-privacy-dialog]',privacyModal],['[data-terms-dialog]',termsModal]]) {
+ document.querySelectorAll(selector).forEach(link=>link.addEventListener('click',event=>{event.preventDefault();modal.request();}));
+}
+let firstAgreementPending;
+function requestFirstLoginAgreement() {
+ if (firstAgreementPending) return firstAgreementPending;
+ const section=document.getElementById('first-login-agreement');
+ document.getElementById('login-wrapper').style.display='';section.hidden=false;
+ const panel=section.parentElement;
+ [...panel.children].filter(el=>el!==section && !el.classList.contains('login-brand')).forEach(el=>{el.dataset.agreementDisplay=el.style.display;el.style.display='none';});
+ const form=document.getElementById('first-login-agreement-form');form.reset();
+ firstAgreementPending=new Promise(resolve=>{
+  const finish=accepted=>{section.hidden=true;panel.querySelectorAll('[data-agreement-display]').forEach(el=>{el.style.display=el.dataset.agreementDisplay;delete el.dataset.agreementDisplay;});firstAgreementPending=null;resolve(accepted);};
+  form.onsubmit=event=>{event.preventDefault();if(form.reportValidity())finish(true);};
+  document.getElementById('cancel-first-login').onclick=()=>finish(false);
+ });
+ return firstAgreementPending;
+}
 
 // ── Login Form Handler ────────────────────────────────────────────────────────
 const loginForm = document.getElementById('login-form');
@@ -513,20 +501,9 @@ if (loginForm && authInstance) {
     loginBtn.disabled = true;
 
     try {
-      const credential = await authInstance.signIn(email, password);
-      const signedInUser = credential.user;
-
-      // Explicit RBAC routing right after successful sign-in.
-      const profile = await fetchUserProfile(signedInUser);
-      const role = profile.role;
-
-      if (profile.suspended) {
-        alert('Your account has been suspended. Please contact an administrator.');
-        await authInstance.signOut();
-        return;
-      }
-
-      window.location.href = getDashboardPathForRole(role);
+      await authInstance.signIn(email, password);
+      // The auth observer owns consent, suspension checks, and role routing.
+      // A second redirect here would bypass first-login agreement choices.
     } catch (err) {
       console.error('[SuriinAI Auth] Login error:', err);
       loginBtn.classList.remove('loading');
@@ -847,6 +824,10 @@ const errorBox = document.getElementById('login-error');
 
 authTabs.forEach(tab => {
   tab.addEventListener('click', () => {
+    if (tab.classList.contains('active')) return;
+    authForms.forEach(form => form.reset());
+    updatePasswordMeter('');
+    document.querySelectorAll('.password-toggle[aria-pressed="true"]').forEach(button => button.click());
     const mode = tab.dataset.mode;
     
     // Update tabs
@@ -949,11 +930,14 @@ function updatePasswordMeter(pw) {
       }
     });
   }
-  if (togglePw && pwInput) {
-    togglePw.addEventListener('click', () => { pwInput.type = pwInput.type === 'password' ? 'text' : 'password'; });
-  }
-  if (toggleCfm && cfmInput) {
-    toggleCfm.addEventListener('click', () => { cfmInput.type = cfmInput.type === 'password' ? 'text' : 'password'; });
+  for (const [inputId, buttonId] of [['login-password','toggle-login-password'], ['signup-password','toggle-signup-password'], ['signup-password-confirm','toggle-signup-confirm']]) {
+    const input = document.getElementById(inputId);
+    if (!input) continue;
+    let button = document.getElementById(buttonId);
+    if (!button) { const wrap = document.createElement('div'); input.before(wrap); wrap.append(input); button = document.createElement('button'); button.id = buttonId; wrap.append(button); }
+    input.parentElement.classList.add('password-field'); button.removeAttribute('style'); button.className = 'password-toggle'; button.type = 'button';
+    const update = () => { const visible = input.type === 'text'; button.innerHTML = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>' + (visible ? '<path d="m3 3 18 18"/>' : '') + '</svg>'; button.setAttribute('aria-label', (visible ? 'Hide' : 'Show') + ' password'); button.setAttribute('aria-pressed', String(visible)); button.setAttribute('aria-controls', inputId); };
+    button.addEventListener('click', () => { input.type = input.type === 'password' ? 'text' : 'password'; update(); }); update();
   }
 
   const phoneInput = document.getElementById('signup-phone');
@@ -974,7 +958,7 @@ function setFieldError(inputId, errorId, msg) {
   const input = document.getElementById(inputId);
   const errEl = document.getElementById(errorId);
   if (input) input.classList.add('input--error');
-  if (errEl) { errEl.textContent = msg; errEl.style.display = ''; }
+  if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
 }
 
 function clearFieldError(inputId, errorId) {
@@ -997,14 +981,83 @@ function clearAllSignupErrors() {
   if (el) el.addEventListener('input', () => clearFieldError(id, 'error-' + id.replace('signup-', '')));
 });
 
+// Use inline feedback for native required-field checks, including first-login consent.
+for (const form of document.querySelectorAll('#login-form, #signup-form, #first-login-agreement-form, #forgot-password-form')) {
+  const fields = [...form.querySelectorAll('[required]')];
+  for (const field of fields) {
+    const group = field.closest('.form-group, label');
+    if (!group) continue;
+    let error = group.querySelector('.field-error-msg, .form-validation-error');
+    if (!error) {
+      error = document.createElement('span');
+      error.className = 'field-error-msg';
+      error.id = field.id + '-feedback';
+      group.append(error);
+    }
+    field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+    function clear() {
+      field.removeAttribute('aria-invalid');
+      clearFieldError(field.id, error.id);
+    }
+    form.addEventListener('reset', clear);
+    field.addEventListener('input', () => { if (field.hasAttribute('aria-invalid')) clear(); });
+    field.addEventListener('invalid', event => {
+      event.preventDefault();
+      const label = group.querySelector('label')?.textContent.trim().toLowerCase() || '';
+      let message;
+      if (field.type === 'checkbox') {
+        message = field.id.includes('privacy') ? 'Please accept the Privacy Policy to continue.' : 'Please agree to the Terms and Conditions to continue.';
+      } else if (field.validity.typeMismatch) {
+        message = 'Enter a valid email address, such as name@example.com.';
+      } else if (field.id === 'signup-password-confirm') {
+        message = 'Enter your password again to confirm it.';
+      } else if (field.tagName === 'SELECT') {
+        message = 'Select a gender option to continue.';
+      } else {
+        message = 'Enter your ' + (label || 'email address') + '.';
+      }
+      field.setAttribute('aria-invalid', 'true');
+      setFieldError(field.id, error.id, message);
+      if (fields.find(input => !input.validity.valid) === field) field.focus();
+    });
+  }
+}
+
+const verificationDialog = document.getElementById('signup-success');
+function showSignupSuccess(email) {
+  document.getElementById('signup-success-email').textContent = email;
+  document.getElementById('signup-verification-status').textContent = '';
+  verificationDialog.showModal();
+  document.getElementById('signup-back').focus();
+}
+if (verificationDialog) {
+  const resend = document.getElementById('signup-resend');
+  document.getElementById('signup-back').onclick = () => verificationDialog.close();
+  verificationDialog.addEventListener('close', () => {
+    document.querySelector('.auth-tab[data-mode="signin"]').click();
+    document.getElementById('login-email').focus();
+  });
+  resend.onclick = async () => {
+    const email = document.getElementById('signup-success-email').textContent;
+    const status = document.getElementById('signup-verification-status');
+    resend.disabled = true;
+    status.textContent = 'Sending verification email…';
+    try {
+      const {error} = await requestSignupEmail({
+        type: 'signup', email, options: {emailRedirectTo: location.origin + '/'}
+      });
+      if (error) throw error;
+      status.textContent = 'Verification email requested. Check your inbox for the newest link.';
+    } catch (error) {
+      status.textContent = error.status === 429 ? 'Please wait a minute before requesting another link.' : 'Could not resend the verification email. Please try again.';
+    } finally {
+      resend.disabled = false;
+    }
+  };
+}
+
 // ── Sign Up Form Handler ───────────────────────────────────────────────────────
 const signupForm = document.getElementById('signup-form');
-document.getElementById('signup-btn')?.addEventListener('click', async event => {
-  if (!document.getElementById('signup-privacy-consent')?.checked) {
-    event.preventDefault();
-    if (await privacyModal.request(true)) signupForm?.requestSubmit();
-  }
-});
 if (signupForm && authInstance) {
   signupForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1013,8 +1066,6 @@ if (signupForm && authInstance) {
     const lastNameInput   = document.getElementById('signup-last-name');
     const emailInput      = document.getElementById('signup-email');
     const phoneInput      = document.getElementById('signup-phone');
-    const passwordInput   = document.getElementById('signup-password');
-    const confirmInput    = document.getElementById('signup-password-confirm');
     const signupBtn       = document.getElementById('signup-btn');
     const errorBox        = document.getElementById('login-error');
 
@@ -1022,8 +1073,8 @@ if (signupForm && authInstance) {
     const lastName  = (lastNameInput?.value  || '').trim();
     const email     = emailInput.value.trim();
     const phone     = (phoneInput?.value || '').trim();
-    const password  = passwordInput.value;
-    const confirmPassword = confirmInput.value;
+    const gender = document.getElementById('signup-gender').value;
+    const address = document.getElementById('signup-address').value.trim();
 
     const displayName = `${firstName} ${lastName}`.trim();
 
@@ -1041,34 +1092,10 @@ if (signupForm && authInstance) {
       if (!/^\d{7,15}$/.test(cleanPhone)) { setFieldError('signup-phone', 'error-phone', 'Enter a valid phone number (digits only, 7–15 digits).'); hasError = true; }
     }
 
-    if (!password) { setFieldError('signup-password', 'error-password', 'Password is required.'); hasError = true; }
-    else {
-      const policy = checkPasswordPolicy(password);
-      if (!Object.values(policy).every(Boolean)) {
-        setFieldError('signup-password', 'error-password', 'Password must be 8+ chars with A–Z, a–z, 0–9 and a symbol.');
-        hasError = true;
-      }
+    if (!document.getElementById('signup-privacy-consent').checked || !document.getElementById('signup-terms-consent').checked) {
+      showLoginError('Please manually tick both the Privacy Policy and Terms and Conditions checkboxes.'); return;
     }
-
-    if (!confirmPassword) {
-      const cfmErr = document.getElementById('signup-confirm-error');
-      const cfmInput = document.getElementById('signup-password-confirm');
-      if (cfmInput) cfmInput.classList.add('input--error');
-      if (cfmErr) { cfmErr.textContent = 'Please confirm your password.'; cfmErr.style.display = ''; }
-      hasError = true;
-    } else if (password !== confirmPassword) {
-      const cfmErr = document.getElementById('signup-confirm-error');
-      const cfmInput = document.getElementById('signup-password-confirm');
-      if (cfmInput) cfmInput.classList.add('input--error');
-      if (cfmErr) { cfmErr.textContent = 'Passwords do not match.'; cfmErr.style.display = ''; }
-      hasError = true;
-    }
-
-    const consent = document.getElementById('signup-privacy-consent');
-    if (!consent?.checked) {
-      if (await privacyModal.request(true)) signupForm.requestSubmit();
-      return;
-    }
+    if (!phone || !gender || !address) { showLoginError('Contact number, gender, and address are required.'); return; }
     if (hasError) return;
 
     // Set loading state
@@ -1082,32 +1109,35 @@ if (signupForm && authInstance) {
       if(!configResponse.ok)throw new Error('Platform configuration unavailable');
       const config=await configResponse.json();
       if(config.maintenanceMode || config.acceptNewRegistrations===false)throw new Error('New registrations are temporarily unavailable.');
-      const acceptedAt = new Date().toISOString();
-      const userCredential = await authInstance.signUp(email, password, { displayName, firstName, lastName, phone, privacyPolicyVersion: PRIVACY_VERSION, privacyAcceptedAt: acceptedAt, termsVersion: TERMS_VERSION, termsAcceptedAt: acceptedAt });
-      const user = userCredential.user;
-
-      if (!userCredential.session) {
-        alert('Check your email to confirm your account before signing in.');
-        signupBtn.classList.remove('loading'); signupBtn.disabled = false;
-        return;
+      const provider = window.SURIIN_SUPABASE;
+      const settings = await fetch(provider.url.replace(/\/$/, '') + '/auth/v1/settings', { headers: { apikey: provider.anonKey } });
+      if (!settings.ok || (await settings.json()).mailer_autoconfirm !== false) {
+        throw new Error('Email verification is unavailable. Please try again after the administrator enables email confirmation.');
       }
-      await window.suriinSession.updateProfile({ displayName });
-
-      const userDoc = {
-        email,
-        displayName,
-        firstName,
-        lastName,
-        role: 'user',
-        createdAt: new Date().toISOString(),
-        lastLogin: new Date().toISOString()
-      };
-      if (phone) userDoc.phone = phone;
-
-      await dbInstance.table('users').record(user.id).upsert(userDoc);
-
-      console.log('[SuriinAI Auth] User account created successfully ✅');
+      signupInProgress = true;
+      const acceptedAt = new Date().toISOString();
+      const passwordField = document.getElementById('signup-password');
+      const confirmation = document.getElementById('signup-password-confirm');
+      if (passwordField.value !== confirmation.value) throw new Error('Your passwords must match.');
+      const response = await fetch('/auth/register-user', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email, password: passwordField.value, profile: { displayName, firstName, lastName, phone, gender, address, privacyPolicyVersion: PRIVACY_VERSION, privacyAcceptedAt: acceptedAt, termsVersion: TERMS_VERSION, termsAcceptedAt: acceptedAt }})
+      });
+      const registration = await response.json();
+      if (!response.ok) throw new Error(registration.error || 'Registration could not be completed.');
+      if (registration.error) throw registration.error;
+      if (registration.session) {
+        await authInstance.signOut();
+        throw new Error('The authentication provider did not require confirmation. Contact the administrator.');
+      }
+      document.getElementById('signup-form').reset();
+      updatePasswordMeter('');
+      showSignupSuccess(email);
+      signupBtn.classList.remove('loading');
+      signupBtn.disabled = false;
+      signupInProgress = false;
     } catch (err) {
+      signupInProgress = false;
       console.error('[SuriinAI Auth] Sign-up error:', err);
       signupBtn.classList.remove('loading');
       signupBtn.disabled = false;
@@ -1153,23 +1183,18 @@ function setupGoogleSignIn() {
   googleSigninBtn.dataset.setupDone = 'true';
 
   googleSigninBtn.addEventListener('click', async () => {
-    // Google may create an account as well as sign in; review before leaving the app.
-    if (!(await privacyModal.request())) return;
+    // Resolve consent after Google identifies the account.
+
     try {
       console.log('[SuriinAI Auth] Starting Google sign-in...');
       
       // Show loading state
       googleSigninBtn.classList.add('loading');
       googleSigninBtn.disabled = true;
-      sessionStorage.setItem(GOOGLE_AGREEMENT_KEY, JSON.stringify({
-        privacyPolicyVersion: PRIVACY_VERSION, termsVersion: TERMS_VERSION,
-        privacyAcceptedAt: new Date().toISOString()
-      }));
       await authInstance.google();
       console.log('[SuriinAI Auth] Google sign-in completed - Supabase auth observer will handle the rest');
       // Supabase auth observer will handle the PostgreSQL write and redirect
     } catch (err) {
-      sessionStorage.removeItem(GOOGLE_AGREEMENT_KEY);
       console.error('[SuriinAI Auth] Google sign-in error:', err);
       console.error('[SuriinAI Auth] Error code:', err.code);
       console.error('[SuriinAI Auth] Error message:', err.message);
@@ -1337,3 +1362,19 @@ async function getIdToken() {
 
 // Expose for dashboard.js
 window.__suriinGetIdToken = getIdToken;
+async function requestSignupEmail({email, profile}) {
+  const response = await fetch('/auth/request-signup', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+    body: JSON.stringify({email, profile})
+  });
+  const result = response.headers.get('content-type')?.includes('application/json')
+    ? await response.json().catch(() => null) : null;
+  if (response.ok && result?.success === true) return {error: null};
+  const message = response.status === 404
+    ? 'The signup service is missing on this server. Restart the updated Suriin AI application.'
+    : `The signup service returned an unexpected response (HTTP ${response.status}).`;
+  const error = new Error(result?.error || message);
+  error.status = response.status;
+  return {error};
+}

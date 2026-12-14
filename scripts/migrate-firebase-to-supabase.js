@@ -15,7 +15,7 @@ export const COLLECTIONS = {
   sec_whitelist: 'whitelist', whitelist: 'whitelist', dti_whitelist: 'whitelist',
   blacklist: 'blacklist', blacklists: 'blacklist', sec_blacklist: 'blacklist', dti_blacklist: 'blacklist', audit_logs: 'audit_logs', sec_watchlist: 'blacklist',
   user_notifications: 'user_notifications', staff_notifications: 'staff_notifications',
-  system_config: 'system_config', training_corpus: 'training_corpus', system_logs: 'system_logs'
+  system_config: 'system_config', system_logs: 'system_logs'
 };
 
 // Tagged Firestore types preserve reference paths and timestamp precision in JSON.

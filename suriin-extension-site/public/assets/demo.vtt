@@ -1,0 +1,729 @@
+WEBVTT
+
+1
+00:00:00.460 --> 00:00:02.678
+A stranger promises ₱25,000.
+
+2
+00:00:02.678 --> 00:00:06.400
+There's just one catch.
+You have to pay first.
+
+3
+00:00:06.770 --> 00:00:10.159
+Suriin AI helps people in the
+Philippines check suspicious
+
+4
+00:00:10.159 --> 00:00:13.840
+messages before they reply, pay,
+or share private information.
+
+5
+00:00:14.420 --> 00:00:17.734
+To start, a new user enters
+their details, chooses a
+
+6
+00:00:17.734 --> 00:00:21.240
+password, and reviews the
+privacy and consent options.
+
+7
+00:00:21.610 --> 00:00:25.300
+After registration, the user is
+prompted to check their inbox.
+
+8
+00:00:25.300 --> 00:00:27.800
+They can request another email if needed.
+
+9
+00:00:28.170 --> 00:00:30.801
+Here's the actual email.
+The verification button
+
+10
+00:00:30.801 --> 00:00:33.760
+connects the account to an
+address the user controls.
+
+11
+00:00:34.130 --> 00:00:36.405
+Once the address is verified, the user
+
+12
+00:00:36.405 --> 00:00:38.920
+can sign in with the password they chose.
+
+13
+00:00:39.290 --> 00:00:43.018
+My Reports separates active
+investigations from case history.
+
+14
+00:00:43.018 --> 00:00:45.280
+This new account has no reports yet.
+
+15
+00:00:45.860 --> 00:00:49.020
+The browser extension opens
+beside the conversation.
+
+16
+00:00:49.020 --> 00:00:52.240
+In guest mode, a visitor
+can check highlighted text.
+
+17
+00:00:52.610 --> 00:00:55.277
+For more context, choose
+Scan Current Chat.
+
+18
+00:00:55.277 --> 00:00:58.440
+This mode focuses on the
+conversation that's open.
+
+19
+00:00:58.810 --> 00:01:02.655
+Here, the extension flags suspicious
+links and message patterns.
+
+20
+00:01:02.655 --> 00:01:06.320
+It also explains that older
+messages were outside this scan.
+
+21
+00:01:06.690 --> 00:01:09.978
+Automatic monitoring is
+optional. When enabled, it checks
+
+22
+00:01:09.978 --> 00:01:13.440
+incoming messages and considers
+recent replies for context.
+
+23
+00:01:13.810 --> 00:01:16.413
+Red outlines identify
+messages worth checking.
+
+24
+00:01:16.413 --> 00:01:20.600
+A request for a bank code is a good
+reason to stop and verify the sender.
+
+25
+00:01:20.970 --> 00:01:24.258
+A routine study group message
+scores zero in this example.
+
+26
+00:01:24.258 --> 00:01:27.320
+A low score still leaves
+the final decision with you.
+
+27
+00:01:27.900 --> 00:01:31.125
+Now let's follow one report.
+This message promises
+
+28
+00:01:31.125 --> 00:01:34.480
+a cash prize in exchange
+for a ₱500 processing fee.
+
+29
+00:01:34.850 --> 00:01:36.954
+The user highlights the suspicious text
+
+30
+00:01:36.954 --> 00:01:39.760
+and selects Scan Highlighted
+Text in the extension.
+
+31
+00:01:40.130 --> 00:01:42.830
+The scan scores this
+message 100 out of 100.
+
+32
+00:01:42.830 --> 00:01:46.880
+The warning explains the risk of
+paying before receiving a prize.
+
+33
+00:01:47.250 --> 00:01:49.548
+Scanning and reporting are separate steps.
+
+34
+00:01:49.548 --> 00:01:53.160
+The user can inspect the evidence
+before sending it to an expert.
+
+35
+00:01:53.530 --> 00:01:56.167
+The user adds context, confirms consent,
+
+36
+00:01:56.167 --> 00:01:59.200
+and submits the selected
+evidence for review.
+
+37
+00:01:59.570 --> 00:02:02.709
+The confirmation includes
+a reference number.
+
+38
+00:02:02.709 --> 00:02:05.080
+Follow the case ending in 045162.
+
+39
+00:02:05.450 --> 00:02:08.044
+The report now appears
+in the user's dashboard,
+
+40
+00:02:08.044 --> 00:02:11.520
+where the original evidence and
+status are available together.
+
+41
+00:02:12.100 --> 00:02:14.479
+On the expert dashboard, a notification
+
+42
+00:02:14.479 --> 00:02:16.920
+draws attention to the incoming report.
+
+43
+00:02:17.290 --> 00:02:20.055
+An expert opens the case,
+checks the automated
+
+44
+00:02:20.055 --> 00:02:22.760
+assessment, and claims
+it for investigation.
+
+45
+00:02:23.130 --> 00:02:26.280
+The user can now see that the
+report is under investigation.
+
+46
+00:02:26.280 --> 00:02:28.800
+The original submission
+stays in their history.
+
+47
+00:02:29.170 --> 00:02:31.987
+The expert compares the
+message with the warning,
+
+48
+00:02:31.987 --> 00:02:35.840
+selects a verdict, and explains
+why the upfront fee is suspicious.
+
+49
+00:02:36.210 --> 00:02:39.388
+The closed case records the
+decision and practical advice.
+
+50
+00:02:39.388 --> 00:02:42.840
+Don't send money. Check the claim
+through an official channel.
+
+51
+00:02:43.210 --> 00:02:44.969
+Back on the user's dashboard,
+
+52
+00:02:44.969 --> 00:02:47.880
+a notification says the
+expert review is ready.
+
+53
+00:02:48.250 --> 00:02:50.907
+The extension also shows
+assignment and review
+
+54
+00:02:50.907 --> 00:02:53.680
+updates, with a shortcut
+back to the dashboard.
+
+55
+00:02:54.050 --> 00:02:56.950
+The user opens the
+resolved report to read the
+
+56
+00:02:56.950 --> 00:03:00.040
+expert's explanation and
+recommended next steps.
+
+57
+00:03:00.620 --> 00:03:03.742
+For a portable copy, the
+user selects Download PDF
+
+58
+00:03:03.742 --> 00:03:06.240
+and checks the incident report preview.
+
+59
+00:03:06.610 --> 00:03:10.445
+The first page brings together the
+case reference, expert verdict,
+
+60
+00:03:10.445 --> 00:03:13.640
+original automated assessment,
+and submitted evidence.
+
+61
+00:03:14.010 --> 00:03:17.339
+The second page explains the
+report's scope and limitations.
+
+62
+00:03:17.339 --> 00:03:20.280
+The user can keep the
+downloaded file for reference.
+
+63
+00:03:20.860 --> 00:03:24.200
+In a separate case, the expert
+can choose Verified Safe
+
+64
+00:03:24.200 --> 00:03:27.600
+and explain why the automated
+warning needs correction.
+
+65
+00:03:27.970 --> 00:03:30.678
+If an expert cannot
+continue an investigation,
+
+66
+00:03:30.678 --> 00:03:33.680
+they can request a release
+and explain the reason.
+
+67
+00:03:34.050 --> 00:03:37.064
+Administrators see pending
+requests in Case Management.
+
+68
+00:03:37.064 --> 00:03:41.120
+The existing assignment stays in place
+while the request is under review.
+
+69
+00:03:41.490 --> 00:03:44.722
+The administrator reviews the
+explanation and can approve
+
+70
+00:03:44.722 --> 00:03:47.840
+or reject the request, with
+a reason for the decision.
+
+71
+00:03:48.210 --> 00:03:51.098
+Releasing a case returns
+it to the unassigned queue,
+
+72
+00:03:51.098 --> 00:03:53.320
+where an available expert can claim it.
+
+73
+00:03:53.690 --> 00:03:56.734
+If a closed decision needs
+another look, the expert can
+
+74
+00:03:56.734 --> 00:04:00.000
+request reopening and explain
+what should be reconsidered.
+
+75
+00:04:00.370 --> 00:04:03.849
+An administrator reviews the
+request and records a decision.
+
+76
+00:04:03.849 --> 00:04:06.400
+The case history
+preserves earlier actions.
+
+77
+00:04:06.980 --> 00:04:10.266
+The administrator dashboard
+summarizes incoming reports,
+
+78
+00:04:10.266 --> 00:04:13.200
+unresolved cases, and the
+team's review workload.
+
+79
+00:04:13.570 --> 00:04:16.603
+In Expert Management, an
+administrator can provision
+
+80
+00:04:16.603 --> 00:04:19.520
+a staff account using the
+expert's email address.
+
+81
+00:04:19.890 --> 00:04:22.785
+After the invitation is
+sent, the administrator
+
+82
+00:04:22.785 --> 00:04:25.680
+sees confirmation and
+the activation deadline.
+
+83
+00:04:26.050 --> 00:04:29.665
+The expert receives a branded
+invitation containing verification
+
+84
+00:04:29.665 --> 00:04:33.280
+instructions and a temporary
+password, hidden here for privacy.
+
+85
+00:04:33.650 --> 00:04:36.333
+After email verification,
+the expert signs in
+
+86
+00:04:36.333 --> 00:04:38.360
+with those temporary credentials.
+
+87
+00:04:38.730 --> 00:04:41.780
+Before entering the workspace,
+the expert must choose
+
+88
+00:04:41.780 --> 00:04:45.520
+and confirm a new password that
+meets the security requirements.
+
+89
+00:04:45.890 --> 00:04:48.720
+The activated account opens Active Triage.
+
+90
+00:04:48.720 --> 00:04:53.640
+Experts can see open cases, their
+investigations, and completed reviews.
+
+91
+00:04:54.010 --> 00:04:56.694
+To suspend an expert,
+the administrator checks
+
+92
+00:04:56.694 --> 00:04:59.320
+for open cases and
+enters a required reason.
+
+93
+00:04:59.690 --> 00:05:01.551
+The account now shows Suspended.
+
+94
+00:05:01.551 --> 00:05:04.400
+Existing assignments must
+be handled separately.
+
+95
+00:05:04.770 --> 00:05:08.960
+When access can resume, the
+administrator confirms reactivation.
+
+96
+00:05:09.330 --> 00:05:13.440
+The status returns to Active,
+and the expert can sign in again.
+
+97
+00:05:14.020 --> 00:05:16.949
+Threat Intelligence brings
+together official advisories.
+
+98
+00:05:16.949 --> 00:05:21.080
+The blacklist lets administrators inspect
+warnings and their source documents.
+
+99
+00:05:21.450 --> 00:05:24.354
+The whitelist shows
+registration records separately.
+
+100
+00:05:24.354 --> 00:05:27.760
+Registration alone does not
+prove that a message is genuine.
+
+101
+00:05:28.130 --> 00:05:30.354
+Administrators can refresh the lists from
+
+102
+00:05:30.354 --> 00:05:33.120
+official sources and follow
+the collection status.
+
+103
+00:05:33.490 --> 00:05:36.188
+The update summary
+identifies limited coverage,
+
+104
+00:05:36.188 --> 00:05:39.000
+so missing records can
+be interpreted with care.
+
+105
+00:05:39.370 --> 00:05:41.980
+Analytics groups reports
+by date, platform,
+
+106
+00:05:41.980 --> 00:05:45.440
+and scam category to show
+where reports are coming from.
+
+107
+00:05:45.810 --> 00:05:49.920
+The expert performance view compares
+completed cases across the team.
+
+108
+00:05:50.290 --> 00:05:52.425
+Experts also have a personal view of
+
+109
+00:05:52.425 --> 00:05:54.560
+their review activity and outcomes.
+
+110
+00:05:54.930 --> 00:05:58.085
+Detection quality compares
+automated warnings with expert
+
+111
+00:05:58.085 --> 00:06:01.240
+verdicts and shows which
+evidence sources were recorded.
+
+112
+00:06:01.610 --> 00:06:05.320
+The export option opens a printable
+report for the selected period.
+
+113
+00:06:05.900 --> 00:06:08.936
+In Audit Logs, an
+administrator can narrow the
+
+114
+00:06:08.936 --> 00:06:11.840
+history by keyword,
+role, action, and date.
+
+115
+00:06:12.210 --> 00:06:15.043
+The paginated history
+includes sign-ins, scans,
+
+116
+00:06:15.043 --> 00:06:18.720
+report submissions, and case
+updates across different roles.
+
+117
+00:06:19.090 --> 00:06:22.225
+Opening a claim event
+reveals the actor's role,
+
+118
+00:06:22.225 --> 00:06:25.560
+timestamp, action, report
+reference, and outcome.
+
+119
+00:06:25.930 --> 00:06:27.799
+The administrator can preview the
+
+120
+00:06:27.799 --> 00:06:30.120
+filtered audit report for documentation.
+
+121
+00:06:30.700 --> 00:06:33.201
+If someone forgets
+their password, they can
+
+122
+00:06:33.201 --> 00:06:35.760
+request a reset link
+from the sign-in page.
+
+123
+00:06:36.130 --> 00:06:38.494
+The confirmation explains
+where to look for the
+
+124
+00:06:38.494 --> 00:06:41.160
+reset instructions and
+offers a way back to sign-in.
+
+125
+00:06:41.530 --> 00:06:43.575
+The branded recovery email takes the
+
+126
+00:06:43.575 --> 00:06:45.960
+account owner to the password reset form.
+
+127
+00:06:46.330 --> 00:06:48.865
+The user enters a new
+password twice and can
+
+128
+00:06:48.865 --> 00:06:51.400
+check the strength
+indicator before saving.
+
+129
+00:06:51.770 --> 00:06:54.063
+A success message confirms the change
+
+130
+00:06:54.063 --> 00:06:56.480
+and prompts the user to sign in again.
+
+131
+00:06:56.850 --> 00:06:59.134
+After signing in with the new password,
+
+132
+00:06:59.134 --> 00:07:02.120
+the user can see the
+password change notification.
+
+133
+00:07:02.700 --> 00:07:05.700
+Settings brings profile
+details, account security,
+
+134
+00:07:05.700 --> 00:07:07.800
+and personal preferences together.
+
+135
+00:07:08.170 --> 00:07:10.274
+Signed-in users can also replace their
+
+136
+00:07:10.274 --> 00:07:12.600
+password by confirming their current one.
+
+137
+00:07:12.970 --> 00:07:15.093
+Experts can adjust appearance and email
+
+138
+00:07:15.093 --> 00:07:17.760
+notification preferences
+to suit their workflow.
+
+139
+00:07:18.130 --> 00:07:22.045
+Administrator settings include
+maintenance mode, new registrations,
+
+140
+00:07:22.045 --> 00:07:25.200
+and the confidence threshold
+for automated detection.
+
+141
+00:07:25.570 --> 00:07:28.918
+The notification panel keeps
+recent case updates together.
+
+142
+00:07:28.918 --> 00:07:31.920
+Unread messages stand out
+so they are easy to find.
+
+143
+00:07:32.290 --> 00:07:34.320
+After the updates are marked as read,
+
+144
+00:07:34.320 --> 00:07:36.240
+they stay available for reference.
+
+145
+00:07:36.610 --> 00:07:39.069
+Scam Awareness explains common tactics,
+
+146
+00:07:39.069 --> 00:07:42.600
+helping users recognize
+similar requests in the future.
+
+147
+00:07:42.970 --> 00:07:45.188
+The help guide walks
+users through choosing
+
+148
+00:07:45.188 --> 00:07:47.560
+a scanning mode and
+interpreting the results.
+
+149
+00:07:47.930 --> 00:07:50.173
+When finished, open the account menu
+
+150
+00:07:50.173 --> 00:07:53.040
+and log out, especially
+on a shared computer.
+
+151
+00:07:53.410 --> 00:07:56.680
+Signing out returns the user
+to the public landing page.
+
+152
+00:07:57.260 --> 00:08:00.241
+A prize should never start with a payment.
+
+153
+00:08:00.241 --> 00:08:03.080
+Pause, scan, and report with Suriin AI.

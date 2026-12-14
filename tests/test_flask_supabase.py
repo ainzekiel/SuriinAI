@@ -27,6 +27,42 @@ class RepositoryTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
+    def test_expert_invitation_requires_delivery_and_password_replacement(self):
+        import hashlib
+        import re
+        from datetime import datetime, timezone
+
+        self.query.record.return_value.get.return_value = Row({'id': 'owner', 'role': 'admin'})
+        recipient = 'expert@example.test'
+        with patch.dict(self.module.app.config, MAIL_SUPPRESS_SEND=False, SMTP_CONFIGURATION_ERRORS=[],
+                        PUBLIC_APP_URL='https://example.test'), patch.object(self.module, 'operation') as remote, \
+                patch.object(self.module.mail, 'send') as send:
+            response = self.client.post('/api/admin/provision-expert', headers={'Authorization': 'Bearer test'},
+                                        json={'email': recipient, 'firstName': 'Test', 'lastName': 'Expert'})
+            self.assertEqual(response.status_code, 201)
+            message = send.call_args.args[0]
+            self.assertEqual(message.recipients, [recipient])
+            temporary = re.search(r'temporary password: ([\w-]+)', message.body).group(1)
+            invitation = remote.call_args.args[0]['data']
+            self.assertEqual(invitation['credential_hash'], hashlib.sha256(temporary.encode()).hexdigest())
+            self.assertGreater(datetime.fromisoformat(invitation['expires_at']), datetime.now(timezone.utc))
+            self.assertNotIn(temporary, str(invitation))
+            self.assertNotIn(temporary, response.get_data(as_text=True))
+            form = {'email': recipient, 'temporary': temporary, 'password': temporary, 'confirm': temporary}
+            endpoint = '/auth/activate-expert'
+            self.assertEqual(self.client.post(endpoint, data=form).status_code, 422)
+            form.update(password='Different1!password', confirm='Different1!password')
+            self.assertEqual(self.client.post(endpoint, data=form).status_code, 410)
+            ticket = 't' * 43
+            self.client.set_cookie('staff_setup', ticket, path=endpoint)
+            with patch('staff_activation.finish_staff_activation', return_value=recipient) as finish:
+                activated = self.client.post(endpoint, data=form)
+                self.assertEqual(activated.status_code, 200)
+                self.assertEqual(activated.get_json(), {'success': True, 'email': recipient})
+                finish.assert_called_once_with(ticket, form['password'])
+                self.assertEqual(self.client.post(endpoint, data=form).status_code, 410)
+                finish.assert_called_once()
+
     def test_public_legal_pages_and_signup_consent(self):
         for path in ('/terms', '/privacy', '/login'):
             response = self.module.app.test_client().get(path)
@@ -35,9 +71,9 @@ class RouteTests(unittest.TestCase):
         signup = self.module.app.test_client().get('/login').get_data(as_text=True)
         self.assertNotIn('Review privacy summary', signup)
         self.assertNotIn('opens in a new tab', signup)
-        self.assertIn('privacy-required-message', signup)
-        self.assertNotIn('signup-terms-consent', signup)
-        self.assertIn('I also accept the Terms and Conditions', signup)
+        for field in ('signup-privacy-consent', 'signup-terms-consent'):
+            self.assertRegex(signup, rf'<input[^>]*id="{field}"[^>]*required')
+        self.assertIn('data-terms-dialog', signup)
 
     @classmethod
     def setUpClass(cls):
@@ -57,6 +93,8 @@ class RouteTests(unittest.TestCase):
         cls.module.app.config.update(TESTING=True)
 
     def setUp(self):
+        # Route tests must not send audit events to the private bridge.
+        patch('supabase_store.operation').start()
         self.client = self.module.app.test_client()
         self.identity = patch.object(self.module, 'verify_access_token', return_value={'uid': 'owner', 'email': 'owner@example.com'}).start()
         self.store = MagicMock()
@@ -153,6 +191,10 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(response.json['final_risk_score'], 100)
                 self.assertTrue(response.json['layer_1_override'])
             self.assertEqual(self.client.post('/api/v1/scan', json={'text': []}).status_code, 400)
+            for path in ('/api/scan-text', '/api/scan'):
+                for body in ([], {'text': 123}, {'text': 'x' * 50001}):
+                    self.assertEqual(self.client.post(path, json=body).status_code, 400)
+
 
     def test_contextual_scan_model_unavailable_is_not_safe(self):
         from test_risk_pipeline import Store

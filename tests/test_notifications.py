@@ -58,6 +58,14 @@ class Notifications(unittest.TestCase):
         self.assertEqual(len([k for k in self.store.tables['user_notifications'] if k.startswith('staff-read-')]), 1)
         self.assertNotEqual(receipt_id('e1','queue'), receipt_id('e2','queue'))
 
+    def test_reopen(self):
+        for uid, role, item in [('u','user','mine'), ('e1','expert','queue')]:
+            mark_read(self.store, uid, role, item)
+            mark_read(self.store, uid, role, item, False)
+            self.assertFalse(inbox(self.store, uid, role)[0]['isRead'])
+        with self.assertRaises(PermissionError):
+            mark_read(self.store,'u','user','other',False)
+
     def test_admin_inbox_and_expert_role_boundaries(self):
         self.assertEqual({r['id'] for r in inbox(self.store, 'a', 'admin')}, {'queue','admin'})
         with self.assertRaises(PermissionError): mark_read(self.store, 'e1', 'expert', 'admin')

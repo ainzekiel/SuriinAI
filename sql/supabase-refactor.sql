@@ -108,7 +108,7 @@ create index if not exists reports_owner_page_idx on public.scam_reports(user_id
 create or replace function public.suriin_patch_record(p_table text,p_id text,p_patch jsonb)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare output jsonb; begin
- if p_table not in ('users','scam_reports','blacklist','sec_whitelist','audit_logs','system_config','training_corpus','system_logs') then raise exception 'Unsupported patch table'; end if;
+ if p_table not in ('users','scam_reports','blacklist','sec_whitelist','audit_logs','system_config','system_logs') then raise exception 'Unsupported patch table'; end if;
  if jsonb_typeof(p_patch)<>'object' then raise exception 'Patch must be an object'; end if;
  execute format('update public.%I set data=data || $1 where id::text=$2 returning to_jsonb(%I)',p_table,p_table)
  into output using p_patch,p_id;
@@ -216,25 +216,15 @@ insert into public.users(id,email,name)
 select id,email,coalesce(raw_user_meta_data->>'displayName',raw_user_meta_data->>'full_name',raw_user_meta_data->>'name')
 from auth.users on conflict(id) do nothing;
 
-alter table public.training_corpus add column if not exists created_at timestamptz;
-create or replace function private.sync_corpus_date() returns trigger
-language plpgsql set search_path='' as $$ begin
- if jsonb_typeof(new.data->'created_at')='string' then new.created_at:=(new.data->>'created_at')::timestamptz;
- elsif new.data->'created_at'->>'_type'='timestamp' then new.created_at:=(new.data->'created_at'->>'iso')::timestamptz;
- end if;
- return new;
-end $$;
-drop trigger if exists sync_corpus_date on public.training_corpus;
-create trigger sync_corpus_date before insert or update on public.training_corpus
-for each row execute function private.sync_corpus_date();
-update public.training_corpus set data=data;
-create index if not exists corpus_date_page_idx on public.training_corpus(created_at desc,id desc);
 
 create or replace function private.create_profile() returns trigger
 language plpgsql security definer set search_path='' as $$ begin
  insert into public.users(id,email,name,data) values(new.id,new.email,
    coalesce(new.raw_user_meta_data->>'displayName',new.raw_user_meta_data->>'full_name',new.raw_user_meta_data->>'name'),
    jsonb_build_object('firstName',new.raw_user_meta_data->>'firstName','lastName',new.raw_user_meta_data->>'lastName',
+     'privacyAcceptedAt',new.raw_user_meta_data->>'privacyAcceptedAt','termsAcceptedAt',new.raw_user_meta_data->>'termsAcceptedAt',
+     'privacyPolicyVersion',new.raw_user_meta_data->>'privacyPolicyVersion','termsVersion',new.raw_user_meta_data->>'termsVersion',
+     'gender',new.raw_user_meta_data->>'gender','address',new.raw_user_meta_data->>'address',
      'phone',new.raw_user_meta_data->>'phone','createdAt',now(),'suspended',false));
  return new;
 end $$;
@@ -249,7 +239,7 @@ language sql stable security definer set search_path='' as $$
  select role from public.users where id=auth.uid() and coalesce(data->>'suspended','false')<>'true';
 $$;
 do $$ declare t text; begin
- foreach t in array array['scam_reports','user_notifications','staff_notifications','audit_logs','training_corpus','system_config'] loop
+ foreach t in array array['scam_reports','user_notifications','staff_notifications','audit_logs','system_config'] loop
   execute format('drop policy if exists active_account on public.%I',t);
   execute format('create policy active_account on public.%I as restrictive for all to authenticated using(private.account_active()) with check(private.account_active())',t);
  end loop;
